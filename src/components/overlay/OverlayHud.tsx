@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Cloud, ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, Cloud } from "lucide-react";
 import { HudPill } from "./HudPill";
-import { ActivitySparkline, ProgressRing } from "./MicroGauges";
+import { ActivitySparkline, ProgressBar, ProgressRing } from "./MicroGauges";
 import { ThreadPopover } from "./ThreadPopover";
 import type { AlertEvent, MonitorSettings, MonitorSnapshot } from "@/lib/types";
 import { cn, formatElapsed, truncateLabel } from "@/lib/utils";
@@ -27,7 +27,6 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Tick every second only when an active run is shown in ticker or popover
   const hasRunning = snapshot.workingCount > 0 || popoverOpen;
   useEffect(() => {
     if (!hasRunning) return;
@@ -46,14 +45,15 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     settings.anchor === "bottomCenter" ||
     settings.anchor === "bottomRight";
 
-  const leadThread = useMemo(() => {
+  const activeThreads = useMemo(() => {
     const mainThreads = snapshot.threads.filter((t) => !t.isSubagentThread);
-    return (
-      mainThreads.find((t) => t.pendingRequestCount > 0 || t.status === "waiting") ??
-      mainThreads.find((t) => t.status === "running") ??
-      null
+    return mainThreads.filter(
+      (t) => t.pendingRequestCount > 0 || t.status === "waiting" || t.status === "running",
     );
   }, [snapshot.threads]);
+
+  const leadThread = activeThreads[0] ?? null;
+  const extraActiveCount = Math.max(0, activeThreads.length - 1);
 
   const remoteEnvs = useMemo(
     () => snapshot.environments.filter((e) => e.kind !== "local"),
@@ -64,21 +64,22 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     (e) => e.status === "online" || e.status === "reachable",
   ).length;
 
+  // Warm charcoal dark glass / warm paper cream light glass
   const outerBg = dark
     ? isTaskbar
-      ? "rgba(22, 24, 29, 0.86)"
-      : "rgba(24, 25, 30, 0.76)"
+      ? "rgba(21, 20, 24, 0.88)"
+      : "rgba(22, 21, 25, 0.78)"
     : isTaskbar
-      ? "rgba(246, 248, 251, 0.88)"
-      : "rgba(255, 255, 255, 0.78)";
+      ? "rgba(251, 249, 245, 0.90)"
+      : "rgba(252, 250, 246, 0.82)";
 
   const outerBorder = dark
-    ? "1px solid rgba(255, 255, 255, 0.10)"
-    : "1px solid rgba(15, 23, 42, 0.10)";
+    ? "1px solid rgba(255, 248, 238, 0.11)"
+    : "1px solid rgba(28, 25, 23, 0.11)";
 
-  const textPrimary = dark ? "#f8fafc" : "#0f172a";
-  const textMuted = dark ? "rgba(255,255,255,0.62)" : "rgba(15,23,42,0.56)";
-  const trackColor = dark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.12)";
+  const textPrimary = dark ? "#f5f2eb" : "#1c1917";
+  const textMuted = dark ? "rgba(245, 242, 235, 0.60)" : "rgba(28, 25, 23, 0.54)";
+  const trackColor = dark ? "rgba(255, 248, 238, 0.12)" : "rgba(28, 25, 23, 0.12)";
   const valueSize = compact ? Math.min(settings.valueFontSize, 12) : settings.valueFontSize;
 
   const handlePillClick = () => {
@@ -99,6 +100,22 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         ? "emerald"
         : "none";
 
+  const runAccent = !snapshot.serverOnline
+    ? "#71717a"
+    : snapshot.workingCount > 0
+      ? dark
+        ? "#34d399"
+        : "#059669"
+      : "#78716c";
+
+  const emberDotColor = !snapshot.serverOnline
+    ? "#71717a"
+    : snapshot.attentionCount > 0
+      ? "#fbbf24"
+      : snapshot.workingCount > 0
+        ? "#34d399"
+        : "#a8a29e";
+
   const hudCapsule = (
     <div
       className={cn(
@@ -111,13 +128,54 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         borderRadius: isHorizontal ? 9999 : 14,
         backgroundColor: outerBg,
         border: outerBorder,
-        backdropFilter: settings.backdropBlur ? "blur(16px)" : undefined,
+        backdropFilter: settings.backdropBlur ? "blur(18px)" : undefined,
         color: textPrimary,
         boxShadow: isTaskbar
-          ? "0 2px 10px rgba(0,0,0,0.22)"
-          : "0 8px 28px rgba(0,0,0,0.28)",
+          ? "0 2px 10px rgba(0, 0, 0, 0.24)"
+          : dark
+            ? "0 10px 30px rgba(0, 0, 0, 0.36)"
+            : "0 8px 24px rgba(28, 25, 23, 0.14)",
       }}
     >
+      {/* Cozy Hearth Ember leading indicator (horizontal only) */}
+      {isHorizontal && (
+        <button
+          type="button"
+          onClick={handlePillClick}
+          title={
+            snapshot.serverOnline
+              ? `T3 Hearth · ${snapshot.workingCount} working, ${snapshot.attentionCount} waiting`
+              : "T3 Hearth · T3 Code server offline"
+          }
+          className={cn(
+            "pressable flex items-center justify-center rounded-full shrink-0",
+            compact ? "w-[26px]" : "w-[30px]",
+            !settings.clickThroughLocked || previewMode ? "cursor-pointer" : "cursor-default",
+          )}
+          style={{
+            backgroundColor: dark
+              ? `rgba(0, 0, 0, ${settings.pillOpacity.toFixed(2)})`
+              : `rgba(255, 255, 255, ${Math.min(0.92, settings.pillOpacity + 0.14).toFixed(2)})`,
+            border: dark
+              ? "1px solid rgba(255, 248, 238, 0.06)"
+              : "1px solid rgba(28, 25, 23, 0.06)",
+          }}
+        >
+          <span className="relative flex h-2.5 w-2.5 items-center justify-center">
+            {(snapshot.workingCount > 0 || snapshot.attentionCount > 0) && (
+              <span
+                className="animate-ember-breathe absolute -inset-1 rounded-full"
+                style={{ backgroundColor: emberDotColor, opacity: 0.25 }}
+              />
+            )}
+            <span
+              className="relative h-2 w-2 rounded-full"
+              style={{ backgroundColor: emberDotColor }}
+            />
+          </span>
+        </button>
+      )}
+
       {/* 1. RUN — Working Threads */}
       {settings.showWorkingPill && (
         <HudPill
@@ -135,18 +193,23 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               : "T3 Code server appears offline"
           }
         >
-          <ProgressRing
-            ratio={snapshot.workingCount > 0 ? Math.max(0.28, ringRatio) : 0}
-            size={compact ? 14 : 16}
-            strokeColor={
-              !snapshot.serverOnline
-                ? "#71717a"
-                : snapshot.workingCount > 0
-                  ? "#22c55e"
-                  : "#52525b"
-            }
-            trackColor={trackColor}
-          />
+          {settings.gaugeStyle === "ring" && (
+            <ProgressRing
+              ratio={snapshot.workingCount > 0 ? Math.max(0.28, ringRatio) : 0}
+              size={compact ? 14 : 15}
+              strokeColor={runAccent}
+              trackColor={trackColor}
+            />
+          )}
+          {settings.gaugeStyle === "bar" && (
+            <ProgressBar
+              ratio={snapshot.workingCount > 0 ? Math.max(0.28, ringRatio) : 0}
+              width={compact ? 18 : 22}
+              height={4.5}
+              fillColor={runAccent}
+              trackColor={trackColor}
+            />
+          )}
           <span
             className="font-mono-num font-semibold leading-none"
             style={{
@@ -189,8 +252,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                   snapshot.attentionCount > 0
                     ? "#f59e0b"
                     : dark
-                      ? "rgba(255,255,255,0.22)"
-                      : "rgba(15,23,42,0.22)",
+                      ? "rgba(245, 242, 235, 0.22)"
+                      : "rgba(28, 25, 23, 0.22)",
               }}
             />
           </span>
@@ -236,8 +299,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
             <span
               className="font-mono-num text-[10px] leading-none px-1 py-0.5 rounded"
               style={{
-                backgroundColor: dark ? "rgba(129, 140, 248, 0.2)" : "rgba(79, 70, 229, 0.14)",
-                color: dark ? "#a5b4fc" : "#4338ca",
+                backgroundColor: dark ? "rgba(56, 189, 248, 0.18)" : "rgba(2, 132, 199, 0.14)",
+                color: dark ? "#7dd3fc" : "#0369a1",
               }}
             >
               +{snapshot.workflowActiveCount}w
@@ -257,27 +320,40 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           labelFontSize={settings.labelFontSize}
           highlight={leadThread?.pendingRequestCount ? "amber" : "none"}
           onClick={handlePillClick}
-          title={leadThread ? `${leadThread.projectTitle}: ${leadThread.title}` : "No active thread"}
+          title={leadThread ? `${leadThread.projectTitle}: ${leadThread.title}` : "Quiet — no active threads"}
         >
           {leadThread ? (
-            <div className="flex items-center gap-2 max-w-[215px]">
+            <div className="flex items-center gap-2 max-w-[235px]">
               {leadThread.isRemote && (
-                <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-sky-400 shrink-0">
-                  <Cloud className="w-3 h-3" />
-                </span>
+                <Cloud className="w-3 h-3 text-sky-400 shrink-0" />
               )}
               <span
                 className="font-body font-medium truncate"
                 style={{ fontSize: Math.max(11, valueSize - 1), color: textPrimary }}
               >
-                {truncateLabel(leadThread.title, compact ? 22 : 28)}
+                {truncateLabel(leadThread.projectTitle || leadThread.title, compact ? 18 : 24)}
               </span>
+              {extraActiveCount > 0 && (
+                <span
+                  className="font-mono-num text-[10px] leading-none px-1.5 py-0.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: dark
+                      ? "rgba(52, 211, 153, 0.16)"
+                      : "rgba(5, 150, 105, 0.14)",
+                    color: dark ? "#6ee7b7" : "#047857",
+                  }}
+                >
+                  +{extraActiveCount}
+                </span>
+              )}
               <span
                 className="font-mono-num shrink-0"
                 style={{
                   fontSize: Math.max(10, valueSize - 2),
                   color: leadThread.pendingRequestCount
-                    ? "#fbbf24"
+                    ? dark
+                      ? "#fbbf24"
+                      : "#b45309"
                     : dark
                       ? "#34d399"
                       : "#15803d",
@@ -291,13 +367,13 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               className="font-body"
               style={{ fontSize: Math.max(11, valueSize - 1), color: textMuted }}
             >
-              Idle
+              Quiet
             </span>
           )}
         </HudPill>
       )}
 
-      {/* 5. ACT — Live Activity Sparkline */}
+      {/* 5. ACT — Cleanmeter-style Faded-Edge Activity Waveform */}
       {settings.showSparklinePill && (
         <HudPill
           label="ACT"
@@ -311,10 +387,9 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         >
           <ActivitySparkline
             series={snapshot.activitySeries}
-            width={compact ? 44 : 58}
-            height={compact ? 14 : 17}
-            strokeColor={dark ? "#34d399" : "#059669"}
-            fillColor={dark ? "rgba(52, 211, 153, 0.16)" : "rgba(5, 150, 105, 0.14)"}
+            width={compact ? 42 : 56}
+            height={compact ? 11 : 13}
+            strokeColor={dark ? "#f5f2eb" : "#1c1917"}
           />
           <span
             className="font-mono-num font-medium leading-none"
@@ -353,7 +428,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         </HudPill>
       )}
 
-      {/* Expand/collapse indicator when interactive */}
+      {/* Expand/collapse chevron */}
       {!settings.clickThroughLocked && isHorizontal && (
         <button
           type="button"

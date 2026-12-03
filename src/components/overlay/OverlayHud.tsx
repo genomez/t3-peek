@@ -323,15 +323,31 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           title={leadThread ? `${leadThread.projectTitle}: ${leadThread.title}` : "Quiet — no active threads"}
         >
           {leadThread ? (
-            <div className="flex items-center gap-2 max-w-[235px]">
+            <div className="flex items-center gap-2 max-w-[260px]">
               {leadThread.isRemote && (
                 <Cloud className="w-3 h-3 text-sky-400 shrink-0" />
+              )}
+              {!compact && leadThread.projectTitle && (
+                <span
+                  className="font-mono-num text-[10px] leading-none px-1.5 py-0.5 rounded shrink-0"
+                  style={{
+                    backgroundColor: dark
+                      ? "rgba(255, 248, 238, 0.08)"
+                      : "rgba(28, 25, 23, 0.08)",
+                    color: dark ? "rgba(245, 242, 235, 0.72)" : "rgba(28, 25, 23, 0.72)",
+                  }}
+                >
+                  {truncateLabel(leadThread.projectTitle, 14)}
+                </span>
               )}
               <span
                 className="font-body font-medium truncate"
                 style={{ fontSize: Math.max(11, valueSize - 1), color: textPrimary }}
               >
-                {truncateLabel(leadThread.projectTitle || leadThread.title, compact ? 18 : 24)}
+                {truncateLabel(
+                  compact ? leadThread.projectTitle || leadThread.title : leadThread.title,
+                  compact ? 18 : 24,
+                )}
               </span>
               {extraActiveCount > 0 && (
                 <span

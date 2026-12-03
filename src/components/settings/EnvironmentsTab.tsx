@@ -220,9 +220,9 @@ export const EnvironmentsTab: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowAddForm((v) => !v)}
-            className="pressable inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 hover:bg-emerald-500/25 px-2.5 py-1 text-[11.5px] font-medium text-emerald-300 cursor-pointer"
+            className="pressable inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-emerald-500/15 border border-emerald-400/35 hover:bg-emerald-500/25 px-2.5 py-1 text-[11.5px] font-medium text-emerald-300 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5 shrink-0" />
             Add Cloud VM
           </button>
         }

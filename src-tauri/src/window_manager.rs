@@ -312,12 +312,14 @@ fn detect_windows_taskbar() -> Option<WindowsTaskbarRect> {
 
 #[cfg(windows)]
 fn configure_win32_overlay_styles(win: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
         WS_EX_TOOLWINDOW,
     };
 
-    if let Ok(hwnd) = win.hwnd() {
+    if let Ok(raw_hwnd) = win.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
         unsafe {
             let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let next_style = (ex_style | WS_EX_TOOLWINDOW.0 as isize | WS_EX_NOACTIVATE.0 as isize)
@@ -329,11 +331,13 @@ fn configure_win32_overlay_styles(win: &WebviewWindow) {
 
 #[cfg(windows)]
 pub fn reassert_win32_topmost(win: &WebviewWindow) {
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     };
 
-    if let Ok(hwnd) = win.hwnd() {
+    if let Ok(raw_hwnd) = win.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
         unsafe {
             let _ = SetWindowPos(
                 hwnd,

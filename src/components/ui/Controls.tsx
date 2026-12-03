@@ -89,17 +89,17 @@ export const SectionCard: React.FC<SectionCardProps> = ({
 }) => (
   <section
     className={cn(
-      "rounded-2xl border border-white/[0.08] bg-[#13151b] p-4",
+      "rounded-2xl border border-[rgba(255,248,238,0.08)] bg-[#141418] p-4 shadow-[0_1px_0_rgba(255,248,238,0.03)_inset]",
       className,
     )}
   >
     <div className="flex items-start justify-between gap-3 mb-3.5">
       <div>
-        <h3 className="font-display text-[14px] font-semibold text-white/95">
+        <h3 className="font-display text-[14px] font-semibold text-[#f5f2eb]">
           {title}
         </h3>
         {description && (
-          <p className="mt-0.5 text-[12px] text-white/50">{description}</p>
+          <p className="mt-0.5 text-[12px] text-[#9b978f]">{description}</p>
         )}
       </div>
       {action}
@@ -117,8 +117,8 @@ interface SettingRowProps {
 export const SettingRow: React.FC<SettingRowProps> = ({ label, hint, control }) => (
   <div className="flex items-center justify-between gap-4 py-1">
     <div className="min-w-0">
-      <div className="text-[13px] font-medium text-white/90">{label}</div>
-      {hint && <div className="text-[11.5px] text-white/48 mt-0.5">{hint}</div>}
+      <div className="text-[13px] font-medium text-[#ede9e0]">{label}</div>
+      {hint && <div className="text-[11.5px] text-[#8d8980] mt-0.5">{hint}</div>}
     </div>
     <div className="shrink-0">{control}</div>
   </div>

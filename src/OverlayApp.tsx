@@ -42,8 +42,8 @@ export const OverlayApp: React.FC = () => {
 
     const pushSize = () => {
       const rect = el.getBoundingClientRect();
-      const w = Math.ceil(rect.width + 8);
-      const h = Math.ceil(rect.height + 8);
+      const w = Math.ceil(Math.max(rect.width, el.scrollWidth) + 12);
+      const h = Math.ceil(Math.max(rect.height, el.scrollHeight) + 12);
       if (w > 40 && h > 24) {
         void syncOverlayDimensions(w, h, popoverOpen);
       }
@@ -64,7 +64,7 @@ export const OverlayApp: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen w-full flex p-1 bg-transparent"
+      className="min-h-screen w-max flex p-1.5 bg-transparent"
       style={{
         alignItems:
           settings.placementMode === "taskbar" ||

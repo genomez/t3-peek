@@ -1,0 +1,267 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorSnapshot {
+    pub generated_at: String,
+    pub server_online: bool,
+    pub server_version: Option<String>,
+    pub server_started_at: Option<String>,
+    pub data_dir: String,
+    pub working_count: usize,
+    pub attention_count: usize,
+    pub subagent_active_count: usize,
+    pub workflow_active_count: usize,
+    pub completed_today_count: usize,
+    pub failed_recent_count: usize,
+    pub threads: Vec<ThreadSummary>,
+    pub environments: Vec<EnvironmentSummary>,
+    pub activity_series: Vec<u32>,
+    pub events_per_minute: u32,
+}
+
+impl Default for MonitorSnapshot {
+    fn default() -> Self {
+        Self {
+            generated_at: chrono::Utc::now().to_rfc3339(),
+            server_online: false,
+            server_version: None,
+            server_started_at: None,
+            data_dir: String::new(),
+            working_count: 0,
+            attention_count: 0,
+            subagent_active_count: 0,
+            workflow_active_count: 0,
+            completed_today_count: 0,
+            failed_recent_count: 0,
+            threads: Vec::new(),
+            environments: Vec::new(),
+            activity_series: vec![0; 30],
+            events_per_minute: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadSummary {
+    pub thread_id: String,
+    pub project_id: Option<String>,
+    pub project_title: String,
+    pub workspace_root: Option<String>,
+    pub title: String,
+    pub status: String,
+    pub environment_id: String,
+    pub environment_label: String,
+    pub is_remote: bool,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    pub branch: Option<String>,
+    pub active_run_id: Option<String>,
+    pub started_at: Option<String>,
+    pub updated_at: String,
+    pub pending_request_count: usize,
+    pub pending_request_kind: Option<String>,
+    pub active_subagents: usize,
+    pub is_subagent_thread: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentSummary {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    pub status: String,
+    pub url: Option<String>,
+    pub ssh_host: Option<String>,
+    pub working_count: usize,
+    pub attention_count: usize,
+    pub last_updated_at: Option<String>,
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PlacementMode {
+    Floating,
+    Taskbar,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Orientation {
+    Horizontal,
+    Vertical,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ScreenAnchor {
+    TopLeft,
+    TopCenter,
+    TopRight,
+    MiddleLeft,
+    MiddleRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskbarSide {
+    LeftOfTray,
+    LeftEdge,
+    CenterRight,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemeMode {
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteVmConfig {
+    pub id: String,
+    pub label: String,
+    pub ssh_target: String,
+    #[serde(default = "default_ssh_port")]
+    pub ssh_port: u16,
+    #[serde(default)]
+    pub ssh_key_path: Option<String>,
+    #[serde(default = "default_remote_t3_dir")]
+    pub remote_t3_data_dir: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_remote_poll_sec")]
+    pub poll_interval_sec: u64,
+}
+
+fn default_ssh_port() -> u16 {
+    22
+}
+
+fn default_remote_t3_dir() -> String {
+    "~/.t3/userdata".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_remote_poll_sec() -> u64 {
+    5
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorSettings {
+    pub overlay_visible: bool,
+    pub click_through_locked: bool,
+    pub placement_mode: PlacementMode,
+    pub orientation: Orientation,
+    pub anchor: ScreenAnchor,
+    pub taskbar_side: TaskbarSide,
+    pub taskbar_offset_x: i32,
+    pub monitor_index: usize,
+    pub theme_mode: ThemeMode,
+    pub pill_opacity: f64,
+    pub backdrop_blur: bool,
+    pub label_font_size: u32,
+    pub value_font_size: u32,
+    pub show_working_pill: bool,
+    pub show_attention_pill: bool,
+    pub show_subagents_pill: bool,
+    pub show_ticker_pill: bool,
+    pub show_sparkline_pill: bool,
+    pub show_remote_badge: bool,
+    pub polling_interval_ms: u64,
+    pub t3_data_dir_override: Option<String>,
+    pub include_linked_environments: bool,
+    pub remote_vms: Vec<RemoteVmConfig>,
+    pub alert_on_complete: bool,
+    pub alert_on_failure: bool,
+    pub alert_on_attention: bool,
+    pub enable_sound_cues: bool,
+    pub sound_volume: f64,
+    pub enable_os_notifications: bool,
+    pub toggle_overlay_shortcut: String,
+    pub toggle_lock_shortcut: String,
+}
+
+impl Default for MonitorSettings {
+    fn default() -> Self {
+        Self {
+            overlay_visible: true,
+            click_through_locked: false,
+            placement_mode: PlacementMode::Floating,
+            orientation: Orientation::Horizontal,
+            anchor: ScreenAnchor::TopCenter,
+            taskbar_side: TaskbarSide::LeftOfTray,
+            taskbar_offset_x: 12,
+            monitor_index: 0,
+            theme_mode: ThemeMode::Dark,
+            pill_opacity: 0.42,
+            backdrop_blur: true,
+            label_font_size: 11,
+            value_font_size: 13,
+            show_working_pill: true,
+            show_attention_pill: true,
+            show_subagents_pill: true,
+            show_ticker_pill: true,
+            show_sparkline_pill: true,
+            show_remote_badge: true,
+            polling_interval_ms: 1000,
+            t3_data_dir_override: None,
+            include_linked_environments: true,
+            remote_vms: Vec::new(),
+            alert_on_complete: true,
+            alert_on_failure: true,
+            alert_on_attention: true,
+            enable_sound_cues: true,
+            sound_volume: 0.45,
+            enable_os_notifications: true,
+            toggle_overlay_shortcut: "CommandOrControl+Shift+M".to_string(),
+            toggle_lock_shortcut: "CommandOrControl+Shift+L".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertEvent {
+    pub id: String,
+    pub kind: String,
+    pub thread_id: String,
+    pub title: String,
+    pub project_title: String,
+    pub environment_label: String,
+    pub timestamp: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayMonitorInfo {
+    pub index: usize,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub x: i32,
+    pub y: i32,
+    pub scale_factor: f64,
+    pub is_primary: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteTestResult {
+    pub ok: bool,
+    pub message: String,
+    pub working_count: usize,
+    pub thread_count: usize,
+    pub latency_ms: u64,
+}

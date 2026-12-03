@@ -1,4 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#e11d48"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">TM</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#181b20" />
+      <stop offset="100%" stop-color="#0b0c0f" />
+    </linearGradient>
+    <linearGradient id="pulse" x1="96" y1="256" x2="416" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="55%" stop-color="#22c55e" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+    <linearGradient id="pill" x1="88" y1="136" x2="424" y2="376" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.03" />
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bg)" stroke="#ffffff" stroke-opacity="0.12" stroke-width="6" />
+  <rect x="76" y="168" width="360" height="176" rx="88" fill="#000000" fill-opacity="0.48" stroke="url(#pill)" stroke-width="5" />
+  <circle cx="152" cy="256" r="24" fill="#22c55e" fill-opacity="0.22" />
+  <circle cx="152" cy="256" r="12" fill="#22c55e" />
+  <path d="M204 274 L236 274 L256 220 L282 294 L308 236 L328 262 L364 262" stroke="url(#pulse)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
 </svg>

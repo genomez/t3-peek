@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "T3 Monitor",
+  "productName": "T3 Hearth",
   "version": "0.1.0",
-  "identifier": "dev.saimx.t3-monitor",
+  "identifier": "dev.saimx.t3-hearth",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -15,22 +15,23 @@
     "windows": [
       {
         "label": "main",
-        "title": "T3 Monitor",
+        "title": "T3 Hearth",
         "url": "index.html",
-        "width": 760,
-        "height": 640,
+        "width": 720,
+        "height": 760,
         "minWidth": 640,
-        "minHeight": 520,
+        "minHeight": 560,
         "resizable": true,
-        "decorations": true,
+        "decorations": false,
+        "transparent": false,
         "center": true,
         "visible": true
       },
       {
         "label": "overlay",
-        "title": "T3 Monitor HUD",
+        "title": "T3 Hearth HUD",
         "url": "overlay.html",
-        "width": 620,
+        "width": 640,
         "height": 56,
         "resizable": false,
         "decorations": false,

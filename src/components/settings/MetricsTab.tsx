@@ -38,12 +38,12 @@ export const MetricsTab: React.FC = () => {
         ].map((stat) => (
           <div
             key={stat.label}
-            className="rounded-xl border border-white/[0.07] bg-[#13151b] px-3.5 py-2.5"
+            className="rounded-xl border border-[rgba(255,248,238,0.08)] bg-[#141418] px-3.5 py-2.5 shadow-[0_1px_0_rgba(255,248,238,0.03)_inset]"
           >
-            <div className="text-[11px] font-medium uppercase tracking-[0.06em] text-white/45">
+            <div className="text-[10.5px] font-medium uppercase tracking-[0.07em] text-[#8d8980]">
               {stat.label}
             </div>
-            <div className={`font-mono-num mt-1 text-[20px] font-semibold ${stat.accent}`}>
+            <div className={`font-mono-num mt-1 text-[21px] font-semibold ${stat.accent}`}>
               {stat.value}
             </div>
           </div>

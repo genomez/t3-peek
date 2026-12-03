@@ -2,13 +2,11 @@
 @import "@fontsource/instrument-sans/400.css";
 @import "@fontsource/instrument-sans/500.css";
 @import "@fontsource/instrument-sans/600.css";
-@import "@fontsource/instrument-sans/700.css";
 @import "@fontsource/dm-sans/400.css";
 @import "@fontsource/dm-sans/500.css";
 @import "@fontsource/dm-sans/600.css";
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
-@import "@fontsource/jetbrains-mono/600.css";
 
 :root {
   --font-display: "Instrument Sans", system-ui, -apple-system, sans-serif;
@@ -16,20 +14,21 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
-  --hearth-bg: #0c0c0e;
-  --hearth-surface: #141418;
-  --hearth-surface-raised: #1b1b21;
-  --hearth-ink: #f5f2eb;
-  --hearth-muted: #9b978f;
-  --hearth-border: rgba(255, 248, 238, 0.08);
-  --hearth-border-strong: rgba(255, 248, 238, 0.14);
+  --bg: #101012;
+  --surface: #161619;
+  --surface-raised: #1d1d21;
+  --surface-subtle: #131316;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
 
-  --hearth-ember: #f59e0b;
-  --hearth-sage: #34d399;
-  --hearth-sky: #38bdf8;
-  --hearth-coral: #fb7185;
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --status-running: #22c55e;
+  --status-waiting: #eab308;
+  --status-error: #ef4444;
 }
 
 @layer base {
@@ -47,7 +46,6 @@
   h3,
   h4 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
   }
 }
 
@@ -69,47 +67,32 @@
 }
 
 .pressable {
-  transition: transform 140ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: transform 120ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .pressable:active {
-  transform: scale(0.97);
+  transform: scale(0.98);
 }
 
-@keyframes hud-pulse-ring {
-  0% {
-    transform: scale(0.9);
-    opacity: 0.72;
-  }
-  70% {
-    transform: scale(1.75);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.75);
-    opacity: 0;
-  }
+.kbd-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #1d1d21;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: #d4d4d8;
+  line-height: 1;
 }
 
-.animate-hud-pulse {
-  animation: hud-pulse-ring 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-@keyframes ember-breathe {
-  0%,
-  100% {
-    opacity: 0.78;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.animate-ember-breathe {
-  animation: ember-breathe 2.6s ease-in-out infinite;
-}
-
-@keyframes popover-enter-down {
+@keyframes popover-in-down {
   from {
     opacity: 0;
     transform: translateY(-4px) scale(0.97);
@@ -120,7 +103,7 @@
   }
 }
 
-@keyframes popover-enter-up {
+@keyframes popover-in-up {
   from {
     opacity: 0;
     transform: translateY(4px) scale(0.97);
@@ -132,18 +115,16 @@
 }
 
 .popover-enter-down {
-  transform-origin: top center;
-  animation: popover-enter-down 165ms var(--ease-out) forwards;
+  transform-origin: top left;
+  animation: popover-in-down 150ms var(--ease-out) forwards;
 }
 
 .popover-enter-up {
-  transform-origin: bottom center;
-  animation: popover-enter-up 165ms var(--ease-out) forwards;
+  transform-origin: bottom right;
+  animation: popover-in-up 150ms var(--ease-out) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-hud-pulse,
-  .animate-ember-breathe,
   .popover-enter-down,
   .popover-enter-up {
     animation: none;
@@ -161,9 +142,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 248, 238, 0.14);
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 248, 238, 0.26);
+  background: rgba(255, 255, 255, 0.22);
 }

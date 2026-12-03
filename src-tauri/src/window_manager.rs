@@ -84,7 +84,7 @@ pub fn apply_overlay_window_flags(win: &WebviewWindow, settings: &MonitorSetting
     let _ = win.set_ignore_cursor_events(settings.click_through_locked);
 
     #[cfg(windows)]
-    configure_win32_overlay_styles(win);
+    configure_win32_overlay_styles(win, settings.click_through_locked);
 
     if settings.overlay_visible {
         let _ = win.show();
@@ -323,7 +323,7 @@ fn detect_windows_taskbar() -> Option<WindowsTaskbarRect> {
 }
 
 #[cfg(windows)]
-fn configure_win32_overlay_styles(win: &WebviewWindow) {
+fn configure_win32_overlay_styles(win: &WebviewWindow, no_activate: bool) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
@@ -334,8 +334,13 @@ fn configure_win32_overlay_styles(win: &WebviewWindow) {
         let hwnd = HWND(raw_hwnd.0);
         unsafe {
             let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            let next_style = (ex_style | WS_EX_TOOLWINDOW.0 as isize | WS_EX_NOACTIVATE.0 as isize)
-                & !(WS_EX_APPWINDOW.0 as isize);
+            let mut next_style =
+                (ex_style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
+            if no_activate {
+                next_style |= WS_EX_NOACTIVATE.0 as isize;
+            } else {
+                next_style &= !(WS_EX_NOACTIVATE.0 as isize);
+            }
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_style);
         }
     }

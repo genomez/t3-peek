@@ -18,16 +18,18 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
-  --surface-0: #0b0c0f;
-  --surface-1: #12141a;
-  --surface-2: #191c24;
-  --surface-border: rgba(255, 255, 255, 0.08);
-  --surface-border-strong: rgba(255, 255, 255, 0.14);
+  --hearth-bg: #0c0c0e;
+  --hearth-surface: #141418;
+  --hearth-surface-raised: #1b1b21;
+  --hearth-ink: #f5f2eb;
+  --hearth-muted: #9b978f;
+  --hearth-border: rgba(255, 248, 238, 0.08);
+  --hearth-border-strong: rgba(255, 248, 238, 0.14);
 
-  --accent-emerald: #22c55e;
-  --accent-amber: #f59e0b;
-  --accent-sky: #38bdf8;
-  --accent-rose: #f43f5e;
+  --hearth-ember: #f59e0b;
+  --hearth-sage: #34d399;
+  --hearth-sky: #38bdf8;
+  --hearth-coral: #fb7185;
 }
 
 @layer base {
@@ -77,20 +79,34 @@
 @keyframes hud-pulse-ring {
   0% {
     transform: scale(0.9);
-    opacity: 0.7;
+    opacity: 0.72;
   }
   70% {
-    transform: scale(1.65);
+    transform: scale(1.75);
     opacity: 0;
   }
   100% {
-    transform: scale(1.65);
+    transform: scale(1.75);
     opacity: 0;
   }
 }
 
 .animate-hud-pulse {
-  animation: hud-pulse-ring 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation: hud-pulse-ring 2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes ember-breathe {
+  0%,
+  100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-ember-breathe {
+  animation: ember-breathe 2.6s ease-in-out infinite;
 }
 
 @keyframes popover-enter-down {
@@ -127,6 +143,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-hud-pulse,
+  .animate-ember-breathe,
   .popover-enter-down,
   .popover-enter-up {
     animation: none;
@@ -136,7 +153,6 @@
   }
 }
 
-/* Restrained custom scrollbars for Settings and Popover lists */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -145,9 +161,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 248, 238, 0.14);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 248, 238, 0.26);
 }

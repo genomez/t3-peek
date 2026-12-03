@@ -68,6 +68,7 @@
   },
   "plugins": {
     "updater": {
+      "pubkey": "",
       "endpoints": [
         "https://github.com/saim-x/t3-monitor/releases/latest/download/latest.json"
       ]

@@ -76,10 +76,10 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
         expandUpward ? "popover-enter-up mb-2" : "popover-enter-down mt-2",
       )}
       style={{
-        backgroundColor: dark ? "rgba(16, 17, 21, 0.94)" : "rgba(250, 251, 253, 0.96)",
-        border: dark ? "1px solid rgba(255,255,255,0.11)" : "1px solid rgba(15,23,42,0.12)",
-        backdropFilter: settings.backdropBlur ? "blur(18px)" : undefined,
-        color: dark ? "#f4f4f6" : "#0f172a",
+        backgroundColor: dark ? "rgba(18, 17, 21, 0.95)" : "rgba(252, 250, 246, 0.97)",
+        border: dark ? "1px solid rgba(255, 248, 238, 0.12)" : "1px solid rgba(28, 25, 23, 0.12)",
+        backdropFilter: settings.backdropBlur ? "blur(20px)" : undefined,
+        color: dark ? "#f5f2eb" : "#1c1917",
       }}
     >
       {/* Header */}
@@ -87,19 +87,23 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
         className="flex items-center justify-between px-3.5 py-2.5"
         style={{
           borderBottom: dark
-            ? "1px solid rgba(255,255,255,0.07)"
-            : "1px solid rgba(15,23,42,0.08)",
+            ? "1px solid rgba(255, 248, 238, 0.07)"
+            : "1px solid rgba(28, 25, 23, 0.08)",
         }}
       >
         <div className="flex items-center gap-2 min-w-0">
           <span
             className={cn(
               "h-2 w-2 rounded-full shrink-0",
-              snapshot.serverOnline ? "bg-emerald-400" : "bg-zinc-500",
+              snapshot.serverOnline
+                ? snapshot.attentionCount > 0
+                  ? "bg-amber-400"
+                  : "bg-emerald-400"
+                : "bg-zinc-500",
             )}
           />
           <span className="font-display text-[13px] font-semibold tracking-tight">
-            T3 Code Activity
+            T3 Hearth
           </span>
           {snapshot.serverVersion && (
             <span

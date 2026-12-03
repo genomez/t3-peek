@@ -1,8 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
-import { Activity, Bell, Cloud, Info, Palette } from "lucide-react";
 import { OverlayHud } from "@/components/overlay/OverlayHud";
-import { AboutTab } from "@/components/settings/AboutTab";
 import { AlertsTab } from "@/components/settings/AlertsTab";
 import { EnvironmentsTab } from "@/components/settings/EnvironmentsTab";
 import { MetricsTab } from "@/components/settings/MetricsTab";
@@ -11,19 +9,17 @@ import { TopBar } from "@/components/settings/TopBar";
 import { cn } from "@/lib/utils";
 import { useMonitorStore } from "@/stores/monitor-store";
 
-type PreviewSurface = "dark" | "light" | "taskbar";
-
 export const App: React.FC = () => {
   const snapshot = useMonitorStore((s) => s.snapshot);
   const settings = useMonitorStore((s) => s.settings);
   const recentAlert = useMonitorStore((s) => s.recentAlert);
   const init = useMonitorStore((s) => s.init);
 
-  const [previewSurface, setPreviewSurface] = useState<PreviewSurface>("dark");
+  const [previewBackdrop, setPreviewBackdrop] = useState<"dark" | "light">("dark");
   const [previewPopoverOpen, setPreviewPopoverOpen] = useState(false);
   const [previewScale, setPreviewScale] = useState(1);
   const stageRef = useRef<HTMLDivElement>(null);
-  const hudMeasureRef = useRef<HTMLDivElement>(null);
+  const hudRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;
@@ -33,20 +29,15 @@ export const App: React.FC = () => {
     return () => cleanup?.();
   }, [init]);
 
-  // Auto-scale the preview HUD smoothly so all pills remain completely visible with zero clipping
   useEffect(() => {
     const stage = stageRef.current;
-    const hud = hudMeasureRef.current;
+    const hud = hudRef.current;
     if (!stage || !hud) return;
 
     const recalc = () => {
-      const avail = Math.max(240, stage.clientWidth - (previewSurface === "taskbar" ? 188 : 36));
+      const avail = Math.max(240, stage.clientWidth - 40);
       const natural = hud.scrollWidth;
-      if (natural > avail) {
-        setPreviewScale(Math.max(0.68, avail / natural));
-      } else {
-        setPreviewScale(1);
-      }
+      setPreviewScale(natural > avail ? Math.max(0.72, avail / natural) : 1);
     };
 
     recalc();
@@ -54,111 +45,47 @@ export const App: React.FC = () => {
     ro.observe(stage);
     ro.observe(hud);
     return () => ro.disconnect();
-  }, [previewSurface, settings, snapshot.workingCount, snapshot.environments.length]);
-
-  const effectivePreviewSettings =
-    previewSurface === "taskbar"
-      ? { ...settings, placementMode: "taskbar" as const }
-      : settings;
+  }, [settings, snapshot.workingCount, snapshot.environments.length]);
 
   return (
-    <div className="h-screen bg-[#0c0c0e] text-[#f5f2eb] flex flex-col overflow-hidden border border-[rgba(255,248,238,0.09)]">
+    <div className="h-screen bg-[#101012] text-[#f4f4f5] flex flex-col overflow-hidden border border-[rgba(255,255,255,0.08)]">
       <TopBar />
 
-      {/* Scrollable Workspace */}
-      <main className="flex-1 overflow-y-auto px-5 py-4">
-        <div className="max-w-[720px] mx-auto space-y-4">
-          {/* Live Interactive HUD Preview Stage */}
-          <section className="rounded-2xl border border-[rgba(255,248,238,0.08)] overflow-hidden bg-[#141418]">
-            <div className="flex items-center justify-between px-3.5 py-2 border-b border-[rgba(255,248,238,0.06)]">
-              <div className="flex items-center gap-2 text-[11.5px] font-medium text-[#c8c3b8]">
-                <span>Live HUD Preview</span>
-                <span className="text-white/25">·</span>
-                <span className="text-[#8d8980]">
-                  Click any pill to preview the thread drawer
-                </span>
-              </div>
-              <div className="flex items-center gap-1 text-[11px]">
-                {(
-                  [
-                    ["dark", "Dark"],
-                    ["light", "Light"],
-                    ["taskbar", "Taskbar"],
-                  ] as [PreviewSurface, string][]
-                ).map(([surface, label]) => (
-                  <button
-                    key={surface}
-                    type="button"
-                    onClick={() => setPreviewSurface(surface)}
-                    className={cn(
-                      "pressable rounded-md px-2 py-0.5 cursor-pointer transition-colors",
-                      previewSurface === surface
-                        ? "bg-white/[0.12] text-[#f5f2eb]"
-                        : "text-[#8d8980] hover:text-[#e7e2d8]",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div
-              ref={stageRef}
-              className={cn(
-                "relative min-h-[116px] flex items-center justify-center px-4 py-5 overflow-hidden",
-                previewSurface === "taskbar" && "items-end pb-0 px-0 pt-8",
-              )}
-              style={
-                previewSurface === "light"
-                  ? {
-                      backgroundColor: "#e6e2da",
-                      backgroundImage:
-                        "radial-gradient(rgba(28,25,23,0.09) 1px, transparent 1px)",
-                      backgroundSize: "16px 16px",
-                    }
-                  : {
-                      backgroundColor: "#0f0f13",
-                      backgroundImage:
-                        "radial-gradient(rgba(255,248,238,0.06) 1px, transparent 1px)",
-                      backgroundSize: "16px 16px",
-                    }
-              }
+      <Tabs.Root defaultValue="display" className="flex-1 flex flex-col min-h-0">
+        {/* Clean Underline Tab Bar */}
+        <Tabs.List className="shrink-0 flex items-center gap-6 px-6 border-b border-[rgba(255,255,255,0.08)] bg-[#101012]">
+          {(
+            [
+              ["display", "Display"],
+              ["appearance", "Appearance"],
+              ["sources", "Sources"],
+              ["preferences", "Preferences"],
+            ] as const
+          ).map(([value, label]) => (
+            <Tabs.Trigger
+              key={value}
+              value={value}
+              className="relative py-3 text-[13px] font-medium text-[#71717a] hover:text-[#d4d4d8] data-[state=active]:text-[#f4f4f5] cursor-pointer transition-colors outline-none data-[state=active]:after:content-[''] data-[state=active]:after:absolute data-[state=active]:after:inset-x-0 data-[state=active]:after:bottom-0 data-[state=active]:after:h-[1.5px] data-[state=active]:after:bg-[#f4f4f5]"
             >
-              {previewSurface === "taskbar" ? (
-                <div className="w-full h-[46px] bg-[#18181d]/95 border-t border-white/[0.08] px-4 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 opacity-40 shrink-0">
-                    <div className="w-5 h-5 rounded bg-sky-400/60" />
-                    <div className="w-5 h-5 rounded bg-white/30" />
-                    <div className="w-5 h-5 rounded bg-amber-300/50" />
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <div
-                      ref={hudMeasureRef}
-                      style={
-                        previewScale < 1
-                          ? ({ zoom: previewScale } as React.CSSProperties)
-                          : undefined
-                      }
-                    >
-                      <OverlayHud
-                        snapshot={snapshot}
-                        settings={effectivePreviewSettings}
-                        recentAlert={recentAlert}
-                        popoverOpen={previewPopoverOpen}
-                        onPopoverOpenChange={setPreviewPopoverOpen}
-                        previewMode
-                      />
-                    </div>
-                    <div className="text-right font-mono-num text-[10px] leading-tight text-white/45 shrink-0">
-                      <div>02:18</div>
-                      <div>12/04</div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
+              {label}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+
+        {/* Scrollable Content */}
+        <main className="flex-1 overflow-y-auto px-6 py-5">
+          <div className="max-w-[600px] mx-auto space-y-6">
+            {/* Quiet Matte Live Preview Strip */}
+            <div className="rounded-[12px] border border-[rgba(255,255,255,0.08)] overflow-hidden">
+              <div
+                ref={stageRef}
+                className="relative min-h-[88px] flex items-center justify-center px-5 py-6 transition-colors"
+                style={{
+                  backgroundColor: previewBackdrop === "dark" ? "#19191d" : "#e5e5e8",
+                }}
+              >
                 <div
-                  ref={hudMeasureRef}
+                  ref={hudRef}
                   style={
                     previewScale < 1
                       ? ({ zoom: previewScale } as React.CSSProperties)
@@ -167,56 +94,54 @@ export const App: React.FC = () => {
                 >
                   <OverlayHud
                     snapshot={snapshot}
-                    settings={effectivePreviewSettings}
+                    settings={settings}
                     recentAlert={recentAlert}
                     popoverOpen={previewPopoverOpen}
                     onPopoverOpenChange={setPreviewPopoverOpen}
                     previewMode
                   />
                 </div>
-              )}
+
+                {/* Quiet corner backdrop switcher */}
+                <div className="absolute right-2.5 bottom-2 flex items-center gap-1">
+                  {(["dark", "light"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setPreviewBackdrop(mode)}
+                      className={cn(
+                        "rounded px-1.5 py-0.5 text-[10.5px] font-medium capitalize cursor-pointer transition-colors",
+                        previewBackdrop === mode
+                          ? mode === "dark"
+                            ? "bg-white/10 text-white/80"
+                            : "bg-black/10 text-black/80"
+                          : previewBackdrop === "dark"
+                            ? "text-white/35 hover:text-white/65"
+                            : "text-black/35 hover:text-black/65",
+                      )}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-          </section>
 
-          {/* Navigation Tabs */}
-          <Tabs.Root defaultValue="metrics" className="space-y-4">
-            <Tabs.List className="grid grid-cols-5 gap-1 rounded-xl border border-[rgba(255,248,238,0.08)] bg-[#141418] p-1">
-              {[
-                { value: "metrics", label: "Metrics", Icon: Activity },
-                { value: "style", label: "Style & Dock", Icon: Palette },
-                { value: "environments", label: "Environments", Icon: Cloud },
-                { value: "alerts", label: "Alerts", Icon: Bell },
-                { value: "about", label: "About", Icon: Info },
-              ].map(({ value, label, Icon }) => (
-                <Tabs.Trigger
-                  key={value}
-                  value={value}
-                  className="pressable inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12px] font-medium text-[#9b978f] hover:text-[#f5f2eb] data-[state=active]:bg-white/[0.10] data-[state=active]:text-[#f5f2eb] cursor-pointer transition-colors"
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{label}</span>
-                </Tabs.Trigger>
-              ))}
-            </Tabs.List>
-
-            <Tabs.Content value="metrics" className="outline-none">
+            <Tabs.Content value="display" className="outline-none">
               <MetricsTab />
             </Tabs.Content>
-            <Tabs.Content value="style" className="outline-none">
+            <Tabs.Content value="appearance" className="outline-none">
               <StyleTab />
             </Tabs.Content>
-            <Tabs.Content value="environments" className="outline-none">
+            <Tabs.Content value="sources" className="outline-none">
               <EnvironmentsTab />
             </Tabs.Content>
-            <Tabs.Content value="alerts" className="outline-none">
+            <Tabs.Content value="preferences" className="outline-none">
               <AlertsTab />
             </Tabs.Content>
-            <Tabs.Content value="about" className="outline-none">
-              <AboutTab />
-            </Tabs.Content>
-          </Tabs.Root>
-        </div>
-      </main>
+          </div>
+        </main>
+      </Tabs.Root>
     </div>
   );
 };

@@ -50,8 +50,8 @@ export function createPreviewSnapshot(): MonitorSnapshot {
       {
         id: "oci-vm-preview",
         label: "OCI · t3-code-connector",
-        kind: "ssh_vm",
-        status: "online",
+        kind: "linked_peer",
+        status: "reachable",
         url: "https://relay.t3coderelay.com",
         sshHost: "ubuntu@oci-arm-vm",
         workingCount: 1,

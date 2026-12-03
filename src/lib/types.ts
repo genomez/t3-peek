@@ -11,6 +11,7 @@ export type ScreenAnchor =
   | "bottomRight";
 export type TaskbarSide = "leftOfTray" | "leftEdge" | "centerRight";
 export type ThemeMode = "dark" | "light";
+export type GaugeStyle = "ring" | "bar" | "minimal";
 
 export interface ThreadSummary {
   threadId: string;
@@ -86,6 +87,7 @@ export interface MonitorSettings {
   taskbarOffsetX: number;
   monitorIndex: number;
   themeMode: ThemeMode;
+  gaugeStyle: GaugeStyle;
   pillOpacity: number;
   backdropBlur: boolean;
   labelFontSize: number;
@@ -149,6 +151,7 @@ export const DEFAULT_SETTINGS: MonitorSettings = {
   taskbarOffsetX: 12,
   monitorIndex: 0,
   themeMode: "dark",
+  gaugeStyle: "ring",
   pillOpacity: 0.42,
   backdropBlur: true,
   labelFontSize: 11,

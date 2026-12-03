@@ -1,16 +1,5 @@
 import React, { useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  ArrowUpRight,
-  Cloud,
-  Cpu,
-  GitBranch,
-  Lock,
-  Monitor,
-  PanelBottom,
-  Settings,
-  X,
-} from "lucide-react";
+import { ArrowUpRight, X } from "lucide-react";
 import {
   openInT3Ipc,
   openSettingsWindowIpc,
@@ -29,7 +18,7 @@ interface ThreadPopoverProps {
   previewMode?: boolean;
 }
 
-type FilterTab = "all" | "active" | "attention" | "cloud";
+type FilterTab = "all" | "active" | "waiting" | "cloud";
 
 export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
   snapshot,
@@ -55,13 +44,13 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
     if (filter === "active") {
       return mainThreads.filter((t) => t.status === "running" || t.status === "waiting");
     }
-    if (filter === "attention") {
+    if (filter === "waiting") {
       return mainThreads.filter((t) => t.pendingRequestCount > 0 || t.status === "waiting");
     }
     if (filter === "cloud") {
       return mainThreads.filter((t) => t.isRemote);
     }
-    return mainThreads.slice(0, 12);
+    return mainThreads.slice(0, 10);
   }, [filter, snapshot.threads]);
 
   const handleOpenThread = (t: ThreadSummary) => {
@@ -69,126 +58,92 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
     void openInT3Ipc(t.workspaceRoot, t.threadId);
   };
 
+  const borderCol = dark ? "rgba(255, 255, 255, 0.08)" : "rgba(12, 17, 29, 0.09)";
+  const textPrimary = dark ? "#f4f4f5" : "#0c111d";
+  const textSecondary = dark ? "#a1a1aa" : "#52525b";
+  const textMuted = dark ? "#71717a" : "#71717a";
+
   return (
     <div
       className={cn(
-        "w-[392px] max-w-[calc(100vw-16px)] rounded-2xl overflow-hidden shadow-2xl",
+        "w-[380px] max-w-[calc(100vw-16px)] rounded-[14px] overflow-hidden",
         expandUpward ? "popover-enter-up mb-2" : "popover-enter-down mt-2",
       )}
       style={{
-        backgroundColor: dark ? "rgba(18, 17, 21, 0.95)" : "rgba(252, 250, 246, 0.97)",
-        border: dark ? "1px solid rgba(255, 248, 238, 0.12)" : "1px solid rgba(28, 25, 23, 0.12)",
+        backgroundColor: dark ? "rgba(20, 20, 23, 0.96)" : "rgba(255, 255, 255, 0.98)",
+        border: `1px solid ${borderCol}`,
         backdropFilter: settings.backdropBlur ? "blur(20px)" : undefined,
-        color: dark ? "#f5f2eb" : "#1c1917",
+        color: textPrimary,
+        boxShadow: dark
+          ? "0 16px 40px rgba(0, 0, 0, 0.45)"
+          : "0 12px 32px rgba(12, 17, 29, 0.14)",
       }}
     >
       {/* Header */}
       <div
-        className="flex items-center justify-between px-3.5 py-2.5"
-        style={{
-          borderBottom: dark
-            ? "1px solid rgba(255, 248, 238, 0.07)"
-            : "1px solid rgba(28, 25, 23, 0.08)",
-        }}
+        className="flex items-center justify-between px-4 pt-3 pb-2"
+        style={{ borderBottom: `1px solid ${borderCol}` }}
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className={cn(
-              "h-2 w-2 rounded-full shrink-0",
-              snapshot.serverOnline
-                ? snapshot.attentionCount > 0
-                  ? "bg-amber-400"
-                  : "bg-emerald-400"
-                : "bg-zinc-500",
-            )}
-          />
-          <span className="font-display text-[13px] font-semibold tracking-tight">
-            T3 Hearth
+        <div className="flex items-baseline gap-2.5 min-w-0">
+          <span className="font-display text-[13.5px] font-medium">Threads</span>
+          <span className="font-mono-num text-[11px]" style={{ color: textMuted }}>
+            {snapshot.workingCount} active · {snapshot.completedTodayCount} today
           </span>
-          {snapshot.serverVersion && (
-            <span
-              className="font-mono-num text-[10px] px-1.5 py-0.5 rounded-md"
-              style={{
-                backgroundColor: dark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.06)",
-                color: dark ? "rgba(255,255,255,0.6)" : "rgba(15,23,42,0.6)",
-              }}
-            >
-              v{snapshot.serverVersion}
-            </span>
-          )}
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close thread drawer"
-          className="pressable rounded-lg p-1 hover:bg-white/10"
+          aria-label="Close thread list"
+          className="pressable rounded-md p-1 -mr-1 cursor-pointer"
+          style={{ color: textMuted }}
         >
-          <X className="w-3.5 h-3.5 opacity-65" />
+          <X className="w-3.5 h-3.5" strokeWidth={1.6} />
         </button>
       </div>
 
-      {/* Filter Bar + Environment Pills */}
+      {/* Quiet Underline Filter Tabs */}
       <div
-        className="flex items-center justify-between gap-2 px-3.5 py-2"
-        style={{
-          borderBottom: dark
-            ? "1px solid rgba(255,255,255,0.05)"
-            : "1px solid rgba(15,23,42,0.06)",
-        }}
+        className="flex items-center gap-4 px-4"
+        style={{ borderBottom: `1px solid ${borderCol}` }}
       >
-        <div className="flex items-center gap-1">
-          {(
-            [
-              ["all", "All"],
-              ["active", `Working (${snapshot.workingCount})`],
-              ["attention", `Input (${snapshot.attentionCount})`],
-              ...(hasRemote ? [["cloud", "Cloud"]] : []),
-            ] as [FilterTab, string][]
-          ).map(([key, label]) => {
-            const active = filter === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setFilter(key)}
-                className={cn(
-                  "pressable rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
-                  active
-                    ? dark
-                      ? "bg-white/14 text-white"
-                      : "bg-slate-900 text-white"
-                    : dark
-                      ? "text-white/55 hover:text-white/85 hover:bg-white/6"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-900/6",
-                )}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-        <span
-          className="font-mono-num text-[10px]"
-          style={{ color: dark ? "rgba(255,255,255,0.48)" : "rgba(15,23,42,0.48)" }}
-        >
-          {snapshot.completedTodayCount} done today
-        </span>
+        {(
+          [
+            ["all", "All"],
+            ["active", `Active (${snapshot.workingCount})`],
+            ["waiting", `Waiting (${snapshot.attentionCount})`],
+            ...(hasRemote ? [["cloud", "Cloud"]] : []),
+          ] as [FilterTab, string][]
+        ).map(([key, label]) => {
+          const active = filter === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setFilter(key)}
+              className="relative py-2 text-[12px] font-medium cursor-pointer transition-colors"
+              style={{ color: active ? textPrimary : textMuted }}
+            >
+              {label}
+              {active && (
+                <span
+                  className="absolute inset-x-0 bottom-0 h-[1.5px]"
+                  style={{ backgroundColor: textPrimary }}
+                />
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Thread List */}
-      <div className="max-h-[296px] overflow-y-auto px-2 py-1.5 space-y-1">
+      {/* Clean Thread Rows */}
+      <div className="max-h-[288px] overflow-y-auto py-1">
         {visibleThreads.length === 0 ? (
-          <div className="py-8 text-center">
-            <p
-              className="text-[12px]"
-              style={{ color: dark ? "rgba(255,255,255,0.5)" : "rgba(15,23,42,0.5)" }}
-            >
-              {filter === "attention"
-                ? "No threads waiting for approval or input."
-                : filter === "active"
-                  ? "No threads actively running right now."
-                  : "No recent T3 Code threads found."}
-            </p>
+          <div className="py-10 text-center text-[12.5px]" style={{ color: textMuted }}>
+            {filter === "waiting"
+              ? "Nothing waiting for input"
+              : filter === "active"
+                ? "No active threads"
+                : "No recent threads"}
           </div>
         ) : (
           visibleThreads.map((t) => {
@@ -197,61 +152,47 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
             const isFailed = t.status === "failed";
             const model = compactModelName(t.model);
 
+            const metaParts = [
+              t.projectTitle,
+              t.branch,
+              model,
+              t.activeSubagents > 0 ? `${t.activeSubagents} sub` : null,
+              t.isRemote ? t.environmentLabel : null,
+            ].filter(Boolean);
+
             return (
               <button
                 key={`${t.environmentId}-${t.threadId}`}
                 type="button"
                 onClick={() => handleOpenThread(t)}
                 className={cn(
-                  "pressable group w-full text-left rounded-xl px-2.5 py-2 flex items-start gap-2.5 transition-colors",
-                  dark ? "hover:bg-white/[0.06]" : "hover:bg-slate-900/[0.05]",
+                  "pressable group w-full text-left px-4 py-2.5 flex items-start gap-3 transition-colors cursor-pointer",
+                  dark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.035]",
                 )}
-                style={{
-                  backgroundColor: isWaiting
-                    ? dark
-                      ? "rgba(245, 158, 11, 0.10)"
-                      : "rgba(245, 158, 11, 0.08)"
-                    : undefined,
-                }}
               >
-                {/* Status dot */}
-                <div className="relative mt-1.5 shrink-0">
-                  {isWaiting && (
-                    <span className="animate-hud-pulse absolute -inset-1 rounded-full bg-amber-400/50" />
-                  )}
-                  <span
-                    className={cn(
-                      "block h-2 w-2 rounded-full",
-                      isWaiting
-                        ? "bg-amber-400"
-                        : isWorking
-                          ? "bg-emerald-400"
-                          : isFailed
-                            ? "bg-rose-400"
-                            : dark
-                              ? "bg-white/25"
-                              : "bg-slate-400",
-                    )}
-                  />
-                </div>
+                <span
+                  className="mt-[6px] h-1.5 w-1.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: isWaiting
+                      ? "#eab308"
+                      : isWorking
+                        ? "#22c55e"
+                        : isFailed
+                          ? "#ef4444"
+                          : dark
+                            ? "#3f3f46"
+                            : "#d4d4d8",
+                  }}
+                />
 
-                {/* Details */}
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12.5px] font-medium truncate">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-[13px] font-medium leading-snug truncate">
                       {truncateLabel(t.title, 44)}
                     </span>
                     <span
                       className="font-mono-num text-[11px] shrink-0"
-                      style={{
-                        color: isWorking
-                          ? "#34d399"
-                          : isWaiting
-                            ? "#fbbf24"
-                            : dark
-                              ? "rgba(255,255,255,0.45)"
-                              : "rgba(15,23,42,0.45)",
-                      }}
+                      style={{ color: isWaiting ? "#eab308" : textMuted }}
                     >
                       {isWorking
                         ? formatElapsed(t.startedAt ?? t.updatedAt, nowMs)
@@ -259,83 +200,41 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
                     </span>
                   </div>
 
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                    <span
-                      className="px-1.5 py-0.2 rounded font-medium"
-                      style={{
-                        backgroundColor: dark
-                          ? "rgba(255,255,255,0.07)"
-                          : "rgba(15,23,42,0.07)",
-                        color: dark ? "rgba(255,255,255,0.75)" : "rgba(15,23,42,0.75)",
-                      }}
-                    >
-                      {t.projectTitle}
-                    </span>
-
-                    {t.isRemote && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-400 font-medium">
-                        <Cloud className="w-2.5 h-2.5" />
-                        {truncateLabel(t.environmentLabel, 18)}
-                      </span>
-                    )}
-
+                  <div
+                    className="mt-0.5 flex items-center gap-1.5 text-[11.5px] truncate"
+                    style={{ color: textSecondary }}
+                  >
                     {isWaiting && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-medium">
-                        <AlertTriangle className="w-2.5 h-2.5" />
-                        {t.pendingRequestKind === "approval" ? "Approval" : "Input"}
-                      </span>
-                    )}
-
-                    {t.activeSubagents > 0 && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-mono-num">
-                        <Cpu className="w-2.5 h-2.5" />
-                        {t.activeSubagents} sub
-                      </span>
-                    )}
-
-                    {t.branch && (
                       <span
-                        className="inline-flex items-center gap-0.5 font-mono-num truncate max-w-[96px]"
-                        style={{
-                          color: dark ? "rgba(255,255,255,0.46)" : "rgba(15,23,42,0.5)",
-                        }}
+                        className="font-medium shrink-0"
+                        style={{ color: dark ? "#facc15" : "#a16207" }}
                       >
-                        <GitBranch className="w-2.5 h-2.5 shrink-0" />
-                        {t.branch}
+                        {t.pendingRequestKind === "approval" ? "Needs approval" : "Needs input"}
+                        {" · "}
                       </span>
                     )}
-
-                    {model && (
-                      <span
-                        className="font-mono-num truncate max-w-[110px]"
-                        style={{
-                          color: dark ? "rgba(255,255,255,0.42)" : "rgba(15,23,42,0.46)",
-                        }}
-                      >
-                        {model}
-                      </span>
-                    )}
+                    <span className="truncate" style={{ color: textMuted }}>
+                      {metaParts.join(" · ")}
+                    </span>
                   </div>
                 </div>
 
-                <ArrowUpRight className="w-3.5 h-3.5 mt-1 opacity-0 group-hover:opacity-65 transition-opacity shrink-0" />
+                <ArrowUpRight
+                  className="w-3.5 h-3.5 mt-1 opacity-0 group-hover:opacity-60 transition-opacity shrink-0"
+                  strokeWidth={1.6}
+                />
               </button>
             );
           })
         )}
       </div>
 
-      {/* Footer Quick Controls */}
+      {/* Quiet Footer */}
       <div
-        className="flex items-center justify-between px-3 py-2 text-[11px]"
-        style={{
-          borderTop: dark
-            ? "1px solid rgba(255,255,255,0.07)"
-            : "1px solid rgba(15,23,42,0.08)",
-          backgroundColor: dark ? "rgba(0,0,0,0.22)" : "rgba(15,23,42,0.03)",
-        }}
+        className="flex items-center justify-between px-4 py-2 text-[11.5px]"
+        style={{ borderTop: `1px solid ${borderCol}`, color: textMuted }}
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-3">
           {!previewMode && (
             <>
               <button
@@ -344,39 +243,19 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
                   onClose();
                   void setClickThroughLockedIpc(true);
                 }}
-                className={cn(
-                  "pressable inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium",
-                  dark
-                    ? "text-white/65 hover:text-white hover:bg-white/8"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-900/6",
-                )}
-                title="Lock HUD as click-through (unlock via tray or Ctrl+Shift+L)"
+                className="hover:underline cursor-pointer"
+                style={{ color: textSecondary }}
               >
-                <Lock className="w-3 h-3" />
-                Lock
+                Click-through
               </button>
               {onTogglePlacement && (
                 <button
                   type="button"
                   onClick={onTogglePlacement}
-                  className={cn(
-                    "pressable inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium",
-                    dark
-                      ? "text-white/65 hover:text-white hover:bg-white/8"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-900/6",
-                  )}
+                  className="hover:underline cursor-pointer"
+                  style={{ color: textSecondary }}
                 >
-                  {settings.placementMode === "taskbar" ? (
-                    <>
-                      <Monitor className="w-3 h-3" />
-                      Float
-                    </>
-                  ) : (
-                    <>
-                      <PanelBottom className="w-3 h-3" />
-                      Taskbar
-                    </>
-                  )}
+                  {settings.placementMode === "taskbar" ? "Float" : "Dock to taskbar"}
                 </button>
               )}
             </>
@@ -388,14 +267,9 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
           onClick={() => {
             if (!previewMode) void openSettingsWindowIpc();
           }}
-          className={cn(
-            "pressable inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium",
-            dark
-              ? "text-white/75 hover:text-white hover:bg-white/8"
-              : "text-slate-700 hover:text-slate-950 hover:bg-slate-900/6",
-          )}
+          className="hover:underline cursor-pointer"
+          style={{ color: textSecondary }}
         >
-          <Settings className="w-3 h-3" />
           Settings
         </button>
       </div>

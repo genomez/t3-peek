@@ -1,0 +1,174 @@
+export type PlacementMode = "floating" | "taskbar";
+export type Orientation = "horizontal" | "vertical";
+export type ScreenAnchor =
+  | "topLeft"
+  | "topCenter"
+  | "topRight"
+  | "middleLeft"
+  | "middleRight"
+  | "bottomLeft"
+  | "bottomCenter"
+  | "bottomRight";
+export type TaskbarSide = "leftOfTray" | "leftEdge" | "centerRight";
+export type ThemeMode = "dark" | "light";
+
+export interface ThreadSummary {
+  threadId: string;
+  projectId: string | null;
+  projectTitle: string;
+  workspaceRoot: string | null;
+  title: string;
+  status: "running" | "waiting" | "completed" | "failed" | "interrupted" | "idle" | string;
+  environmentId: string;
+  environmentLabel: string;
+  isRemote: boolean;
+  provider: string | null;
+  model: string | null;
+  branch: string | null;
+  activeRunId: string | null;
+  startedAt: string | null;
+  updatedAt: string;
+  pendingRequestCount: number;
+  pendingRequestKind: string | null;
+  activeSubagents: number;
+  isSubagentThread: boolean;
+}
+
+export interface EnvironmentSummary {
+  id: string;
+  label: string;
+  kind: "local" | "linked_peer" | "ssh_vm" | string;
+  status: "online" | "reachable" | "offline" | "error" | string;
+  url: string | null;
+  sshHost: string | null;
+  workingCount: number;
+  attentionCount: number;
+  lastUpdatedAt: string | null;
+  lastError: string | null;
+}
+
+export interface MonitorSnapshot {
+  generatedAt: string;
+  serverOnline: boolean;
+  serverVersion: string | null;
+  serverStartedAt: string | null;
+  dataDir: string;
+  workingCount: number;
+  attentionCount: number;
+  subagentActiveCount: number;
+  workflowActiveCount: number;
+  completedTodayCount: number;
+  failedRecentCount: number;
+  threads: ThreadSummary[];
+  environments: EnvironmentSummary[];
+  activitySeries: number[];
+  eventsPerMinute: number;
+}
+
+export interface RemoteVmConfig {
+  id: string;
+  label: string;
+  sshTarget: string;
+  sshPort: number;
+  sshKeyPath: string | null;
+  remoteT3DataDir: string;
+  enabled: boolean;
+  pollIntervalSec: number;
+}
+
+export interface MonitorSettings {
+  overlayVisible: boolean;
+  clickThroughLocked: boolean;
+  placementMode: PlacementMode;
+  orientation: Orientation;
+  anchor: ScreenAnchor;
+  taskbarSide: TaskbarSide;
+  taskbarOffsetX: number;
+  monitorIndex: number;
+  themeMode: ThemeMode;
+  pillOpacity: number;
+  backdropBlur: boolean;
+  labelFontSize: number;
+  valueFontSize: number;
+  showWorkingPill: boolean;
+  showAttentionPill: boolean;
+  showSubagentsPill: boolean;
+  showTickerPill: boolean;
+  showSparklinePill: boolean;
+  showRemoteBadge: boolean;
+  pollingIntervalMs: number;
+  t3DataDirOverride: string | null;
+  includeLinkedEnvironments: boolean;
+  remoteVms: RemoteVmConfig[];
+  alertOnComplete: boolean;
+  alertOnFailure: boolean;
+  alertOnAttention: boolean;
+  enableSoundCues: boolean;
+  soundVolume: number;
+  enableOsNotifications: boolean;
+  toggleOverlayShortcut: string;
+  toggleLockShortcut: string;
+}
+
+export interface AlertEvent {
+  id: string;
+  kind: "completed" | "failed" | "attention" | string;
+  threadId: string;
+  title: string;
+  projectTitle: string;
+  environmentLabel: string;
+  timestamp: string;
+}
+
+export interface DisplayMonitorInfo {
+  index: number;
+  name: string;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  scaleFactor: number;
+  isPrimary: boolean;
+}
+
+export interface RemoteTestResult {
+  ok: boolean;
+  message: string;
+  workingCount: number;
+  threadCount: number;
+  latencyMs: number;
+}
+
+export const DEFAULT_SETTINGS: MonitorSettings = {
+  overlayVisible: true,
+  clickThroughLocked: false,
+  placementMode: "floating",
+  orientation: "horizontal",
+  anchor: "topCenter",
+  taskbarSide: "leftOfTray",
+  taskbarOffsetX: 12,
+  monitorIndex: 0,
+  themeMode: "dark",
+  pillOpacity: 0.42,
+  backdropBlur: true,
+  labelFontSize: 11,
+  valueFontSize: 13,
+  showWorkingPill: true,
+  showAttentionPill: true,
+  showSubagentsPill: true,
+  showTickerPill: true,
+  showSparklinePill: true,
+  showRemoteBadge: true,
+  pollingIntervalMs: 1000,
+  t3DataDirOverride: null,
+  includeLinkedEnvironments: true,
+  remoteVms: [],
+  alertOnComplete: true,
+  alertOnFailure: true,
+  alertOnAttention: true,
+  enableSoundCues: true,
+  soundVolume: 0.45,
+  enableOsNotifications: true,
+  toggleOverlayShortcut: "CommandOrControl+Shift+M",
+  toggleLockShortcut: "CommandOrControl+Shift+L",
+};

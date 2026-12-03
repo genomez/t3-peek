@@ -45,8 +45,8 @@ export const TopBar: React.FC = () => {
         <HearthEmblem size={28} status={emblemStatus} />
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="font-display text-[15px] font-semibold tracking-tight text-[#f5f2eb] leading-none">
-              T3 Hearth
+            <h1 className="font-display text-[15px] font-semibold tracking-[-0.005em] text-[#f5f2eb] leading-none">
+              T3&nbsp;Hearth
             </h1>
             <span
               className={cn(

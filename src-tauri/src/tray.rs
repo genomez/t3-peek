@@ -27,7 +27,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
         None::<&str>,
     )?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit T3 Monitor", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit T3 Hearth", true, None::<&str>)?;
 
     let menu = Menu::with_items(
         app,
@@ -43,7 +43,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
-        .tooltip("T3 Monitor — Starting...")
+        .tooltip("T3 Hearth — Warming up...")
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open_settings" => show_settings_window(app),
@@ -78,20 +78,20 @@ pub fn update_tray_status(app: &AppHandle, snapshot: &MonitorSnapshot) {
     };
 
     let status_line = if !snapshot.server_online {
-        "T3 Monitor — T3 Code Offline".to_string()
+        "T3 Hearth — T3 Code Offline".to_string()
     } else if snapshot.attention_count > 0 {
         format!(
-            "T3 Monitor — {} working · {} need attention · {} subagents",
+            "T3 Hearth — {} working · {} waiting for you · {} subagents",
             snapshot.working_count, snapshot.attention_count, snapshot.subagent_active_count
         )
     } else if snapshot.working_count > 0 {
         format!(
-            "T3 Monitor — {} working · {} subagents",
+            "T3 Hearth — {} working · {} subagents",
             snapshot.working_count, snapshot.subagent_active_count
         )
     } else {
         format!(
-            "T3 Monitor — Idle ({} completed today)",
+            "T3 Hearth — Quiet ({} finished today)",
             snapshot.completed_today_count
         )
     };

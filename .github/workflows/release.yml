@@ -56,8 +56,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
-          releaseName: "T3 Monitor v__VERSION__"
-          releaseBody: "Desktop installers for Windows (NSIS/MSI) and macOS (Apple Silicon & Intel DMG)."
+          releaseName: "T3 Hearth v__VERSION__"
+          releaseBody: "T3 Hearth — cozy, minimal desktop HUD and taskbar companion for T3 Code. Installers for Windows (NSIS/MSI) and macOS (Apple Silicon & Intel DMG)."
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { Activity, Bell, Cloud, Info, Palette } from "lucide-react";
 import { OverlayHud } from "@/components/overlay/OverlayHud";
@@ -21,6 +21,9 @@ export const App: React.FC = () => {
 
   const [previewSurface, setPreviewSurface] = useState<PreviewSurface>("dark");
   const [previewPopoverOpen, setPreviewPopoverOpen] = useState(false);
+  const [previewScale, setPreviewScale] = useState(1);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const hudMeasureRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;
@@ -29,6 +32,29 @@ export const App: React.FC = () => {
     });
     return () => cleanup?.();
   }, [init]);
+
+  // Auto-scale the preview HUD smoothly so all pills remain completely visible with zero clipping
+  useEffect(() => {
+    const stage = stageRef.current;
+    const hud = hudMeasureRef.current;
+    if (!stage || !hud) return;
+
+    const recalc = () => {
+      const avail = Math.max(240, stage.clientWidth - (previewSurface === "taskbar" ? 136 : 36));
+      const natural = hud.scrollWidth;
+      if (natural > avail) {
+        setPreviewScale(Math.max(0.68, avail / natural));
+      } else {
+        setPreviewScale(1);
+      }
+    };
+
+    recalc();
+    const ro = new ResizeObserver(recalc);
+    ro.observe(stage);
+    ro.observe(hud);
+    return () => ro.disconnect();
+  }, [previewSurface, settings, snapshot.workingCount, snapshot.environments.length]);
 
   const effectivePreviewSettings =
     previewSurface === "taskbar"
@@ -41,7 +67,7 @@ export const App: React.FC = () => {
 
       {/* Scrollable Workspace */}
       <main className="flex-1 overflow-y-auto px-5 py-4">
-        <div className="max-w-[680px] mx-auto space-y-4">
+        <div className="max-w-[720px] mx-auto space-y-4">
           {/* Live Interactive HUD Preview Stage */}
           <section className="rounded-2xl border border-[rgba(255,248,238,0.08)] overflow-hidden bg-[#141418]">
             <div className="flex items-center justify-between px-3.5 py-2 border-b border-[rgba(255,248,238,0.06)]">
@@ -78,8 +104,9 @@ export const App: React.FC = () => {
             </div>
 
             <div
+              ref={stageRef}
               className={cn(
-                "relative min-h-[120px] flex items-center justify-center p-5 overflow-x-auto",
+                "relative min-h-[116px] flex items-center justify-center px-4 py-5 overflow-hidden",
                 previewSurface === "taskbar" && "items-end pb-0 px-0 pt-8",
               )}
               style={
@@ -100,20 +127,28 @@ export const App: React.FC = () => {
             >
               {previewSurface === "taskbar" ? (
                 <div className="w-full h-[46px] bg-[#18181d]/95 border-t border-white/[0.08] px-4 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 opacity-40">
+                  <div className="flex items-center gap-2 opacity-40 shrink-0">
                     <div className="w-5 h-5 rounded bg-sky-400/60" />
                     <div className="w-5 h-5 rounded bg-white/30" />
                     <div className="w-5 h-5 rounded bg-amber-300/50" />
                   </div>
-                  <div className="flex items-center gap-3">
-                    <OverlayHud
-                      snapshot={snapshot}
-                      settings={effectivePreviewSettings}
-                      recentAlert={recentAlert}
-                      popoverOpen={previewPopoverOpen}
-                      onPopoverOpenChange={setPreviewPopoverOpen}
-                      previewMode
-                    />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      ref={hudMeasureRef}
+                      style={{
+                        transform: previewScale < 1 ? `scale(${previewScale})` : undefined,
+                        transformOrigin: "right center",
+                      }}
+                    >
+                      <OverlayHud
+                        snapshot={snapshot}
+                        settings={effectivePreviewSettings}
+                        recentAlert={recentAlert}
+                        popoverOpen={previewPopoverOpen}
+                        onPopoverOpenChange={setPreviewPopoverOpen}
+                        previewMode
+                      />
+                    </div>
                     <div className="text-right font-mono-num text-[10px] leading-tight text-white/45 shrink-0">
                       <div>02:18</div>
                       <div>12/04</div>
@@ -121,14 +156,22 @@ export const App: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <OverlayHud
-                  snapshot={snapshot}
-                  settings={effectivePreviewSettings}
-                  recentAlert={recentAlert}
-                  popoverOpen={previewPopoverOpen}
-                  onPopoverOpenChange={setPreviewPopoverOpen}
-                  previewMode
-                />
+                <div
+                  ref={hudMeasureRef}
+                  style={{
+                    transform: previewScale < 1 ? `scale(${previewScale})` : undefined,
+                    transformOrigin: "center center",
+                  }}
+                >
+                  <OverlayHud
+                    snapshot={snapshot}
+                    settings={effectivePreviewSettings}
+                    recentAlert={recentAlert}
+                    popoverOpen={previewPopoverOpen}
+                    onPopoverOpenChange={setPreviewPopoverOpen}
+                    previewMode
+                  />
+                </div>
               )}
             </div>
           </section>

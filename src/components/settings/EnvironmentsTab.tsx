@@ -1,16 +1,6 @@
 import React, { useState } from "react";
-import {
-  CheckCircle2,
-  Cloud,
-  Database,
-  Loader2,
-  Plus,
-  RefreshCw,
-  Server,
-  Trash2,
-  XCircle,
-} from "lucide-react";
-import { SectionCard, SettingRow, ToggleSwitch } from "@/components/ui/Controls";
+import { Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { SettingRow, SettingsGroup, ToggleSwitch } from "@/components/ui/Controls";
 import { discoverLinkedEnvironmentsIpc, testRemoteVmIpc } from "@/lib/tauri";
 import type { RemoteTestResult, RemoteVmConfig } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -24,7 +14,6 @@ export const EnvironmentsTab: React.FC = () => {
   const [dataDirDraft, setDataDirDraft] = useState(settings.t3DataDirOverride ?? "");
   const [discovering, setDiscovering] = useState(false);
 
-  // Add Cloud VM form state
   const [showAddForm, setShowAddForm] = useState(false);
   const [vmLabel, setVmLabel] = useState("OCI Cloud VM");
   const [sshTarget, setSshTarget] = useState("");
@@ -95,74 +84,66 @@ export const EnvironmentsTab: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
-      {/* Local T3 Code Source */}
-      <SectionCard
+    <div className="space-y-6">
+      {/* Local T3 Code */}
+      <SettingsGroup
         title="Local T3 Code"
-        description="Read-only SQLite WAL watch against your local T3 Code userdata directory."
         action={
-          <span
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium",
-              snapshot.serverOnline
-                ? "bg-emerald-500/15 text-emerald-300"
-                : "bg-white/[0.07] text-white/55",
-            )}
-          >
+          <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[#a1a1aa]">
             <span
-              className={cn(
-                "h-1.5 w-1.5 rounded-full",
-                snapshot.serverOnline ? "bg-emerald-400" : "bg-zinc-500",
-              )}
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: snapshot.serverOnline ? "#22c55e" : "#52525b" }}
             />
-            {snapshot.serverOnline ? "Server Online" : "Server Offline"}
+            {snapshot.serverOnline ? "Online" : "Offline"}
           </span>
         }
       >
-        <div className="flex items-center gap-2 rounded-xl border border-white/[0.06] bg-[#0c0d11] px-3 py-2 text-[12px]">
-          <Database className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span className="font-mono-num text-white/70 truncate">
-            {snapshot.dataDir || "~/.t3/userdata"}
-          </span>
+        <div className="px-4 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[13px] font-medium text-[#f4f4f5]">Database path</div>
+            <div className="font-mono-num text-[11.5px] text-[#71717a] mt-0.5 truncate">
+              {snapshot.dataDir || "~/.t3/userdata"}
+            </div>
+          </div>
+          <span className="text-[11px] text-[#71717a] shrink-0">Read-only WAL</span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="px-4 py-3 flex items-center gap-2">
           <input
             type="text"
             value={dataDirDraft}
             onChange={(e) => setDataDirDraft(e.target.value)}
-            placeholder="Optional custom T3CODE_HOME / userdata path (leave blank for auto-detect)"
-            className="flex-1 rounded-lg border border-white/[0.09] bg-[#0d0f14] px-3 py-1.5 text-[12px] text-white/90 placeholder:text-white/30 focus:outline-none focus:border-emerald-400/50"
+            placeholder="Custom T3CODE_HOME path (blank for auto-detect)"
+            className="flex-1 rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#101012] px-3 py-1.5 text-[12px] text-[#f4f4f5] placeholder:text-[#52525b] focus:outline-none focus:border-white/25"
           />
           <button
             type="button"
             onClick={handleSaveDataDir}
-            className="pressable rounded-lg border border-white/[0.10] bg-white/[0.06] hover:bg-white/[0.10] px-3 py-1.5 text-[12px] font-medium text-white/90 cursor-pointer"
+            className="pressable rounded-lg border border-[rgba(255,255,255,0.10)] bg-[#1d1d21] hover:bg-[#27272a] px-3 py-1.5 text-[12px] font-medium text-[#f4f4f5] cursor-pointer"
           >
             Apply
           </button>
         </div>
-      </SectionCard>
+      </SettingsGroup>
 
-      {/* Auto-discovered Linked T3 Environments */}
-      <SectionCard
-        title="Linked T3 Environments"
-        description="Automatically detects remote machines linked in T3 Code (e.g. Oracle Cloud OCI connectors)."
+      {/* Linked T3 Environments */}
+      <SettingsGroup
+        title="Linked environments"
         action={
           <button
             type="button"
             onClick={() => void handleDiscover()}
             disabled={discovering}
-            className="pressable inline-flex items-center gap-1.5 rounded-lg border border-white/[0.10] bg-white/[0.05] hover:bg-white/[0.09] px-2.5 py-1 text-[11.5px] font-medium text-white/80 cursor-pointer disabled:opacity-50"
+            className="pressable inline-flex items-center gap-1.5 text-[11.5px] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={cn("w-3 h-3", discovering && "animate-spin")} />
+            <RefreshCw className={cn("w-3 h-3", discovering && "animate-spin")} strokeWidth={1.6} />
             Refresh
           </button>
         }
       >
         <SettingRow
-          label="Track Linked Environments"
-          hint="Reads peer_environment_links & t3 environment list to show remote reachability."
+          label="Track linked peers"
+          hint="Reads linked machines such as OCI connectors"
           control={
             <ToggleSwitch
               checked={settings.includeLinkedEnvironments}
@@ -173,142 +154,125 @@ export const EnvironmentsTab: React.FC = () => {
         />
 
         {linkedPeers.length > 0 ? (
-          <div className="space-y-1.5 pt-1">
-            {linkedPeers.map((env) => (
-              <div
-                key={env.id}
-                className="flex items-center justify-between rounded-xl border border-white/[0.07] bg-[#0d0f14] px-3 py-2"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Cloud className="w-4 h-4 text-sky-400 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-[12.5px] font-medium text-white/90 truncate">
-                      {env.label}
-                    </div>
-                    {env.url && (
-                      <div className="font-mono-num text-[10.5px] text-white/45 truncate">
-                        {env.url}
-                      </div>
-                    )}
-                  </div>
+          linkedPeers.map((env) => (
+            <div
+              key={env.id}
+              className="px-4 py-3 flex items-center justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium text-[#f4f4f5] truncate">
+                  {env.label}
                 </div>
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-[10.5px] font-medium shrink-0",
-                    env.status === "reachable" || env.status === "online"
-                      ? "bg-sky-500/15 text-sky-300"
-                      : "bg-rose-500/15 text-rose-300",
-                  )}
-                >
-                  {env.status}
-                </span>
+                {env.url && (
+                  <div className="font-mono-num text-[11.5px] text-[#71717a] truncate mt-0.5">
+                    {env.url}
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
+              <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[#a1a1aa] shrink-0">
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{
+                    backgroundColor:
+                      env.status === "reachable" || env.status === "online"
+                        ? "#22c55e"
+                        : "#ef4444",
+                  }}
+                />
+                {env.status}
+              </span>
+            </div>
+          ))
         ) : (
-          <p className="text-[12px] text-white/45">
-            No linked peer environments detected yet. Link one inside T3 Code or add a Cloud VM SSH monitor below.
-          </p>
+          <div className="px-4 py-3 text-[12px] text-[#71717a]">
+            No linked peers discovered yet
+          </div>
         )}
-      </SectionCard>
+      </SettingsGroup>
 
-      {/* Cloud VM SSH Monitors (Full live thread polling for OCI / VPS / Tailscale) */}
-      <SectionCard
-        title="Cloud VM Thread Monitors (SSH)"
-        description="Optional live thread, subagent, and approval monitoring for Oracle Cloud (OCI) or any remote VM running T3 Code."
+      {/* Cloud VM SSH Monitors */}
+      <SettingsGroup
+        title="Cloud VMs (SSH)"
         action={
           <button
             type="button"
             onClick={() => setShowAddForm((v) => !v)}
-            className="pressable inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-lg bg-emerald-500/15 border border-emerald-400/35 hover:bg-emerald-500/25 px-2.5 py-1 text-[11.5px] font-medium text-emerald-300 cursor-pointer"
+            className="pressable inline-flex items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-[#f4f4f5] hover:opacity-80 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            Add Cloud VM
+            <Plus className="w-3.5 h-3.5" strokeWidth={1.7} />
+            Add VM
           </button>
         }
       >
         {showAddForm && (
-          <form
-            onSubmit={handleAddVm}
-            className="rounded-xl border border-emerald-400/25 bg-[#0c0e13] p-3.5 space-y-3"
-          >
-            <div className="grid grid-cols-2 gap-2.5">
+          <form onSubmit={handleAddVm} className="p-4 space-y-3 bg-[#131316]">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-white/65 mb-1">
-                  Display Label
-                </label>
+                <label className="block text-[11.5px] text-[#a1a1aa] mb-1">Label</label>
                 <input
                   type="text"
                   required
                   value={vmLabel}
                   onChange={(e) => setVmLabel(e.target.value)}
-                  placeholder="OCI · t3-code-connector"
-                  className="w-full rounded-lg border border-white/[0.10] bg-[#13151b] px-2.5 py-1.5 text-[12px] text-white/95 focus:outline-none focus:border-emerald-400/60"
+                  placeholder="OCI Cloud VM"
+                  className="w-full rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#101012] px-2.5 py-1.5 text-[12.5px] text-[#f4f4f5] focus:outline-none focus:border-white/25"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-white/65 mb-1">
-                  SSH Target (user@host or SSH alias)
-                </label>
+                <label className="block text-[11.5px] text-[#a1a1aa] mb-1">SSH host</label>
                 <input
                   type="text"
                   required
                   value={sshTarget}
                   onChange={(e) => setSshTarget(e.target.value)}
                   placeholder="ubuntu@129.150.x.x"
-                  className="w-full rounded-lg border border-white/[0.10] bg-[#13151b] px-2.5 py-1.5 text-[12px] font-mono-num text-white/95 focus:outline-none focus:border-emerald-400/60"
+                  className="w-full rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#101012] px-2.5 py-1.5 text-[12.5px] font-mono-num text-[#f4f4f5] focus:outline-none focus:border-white/25"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-white/65 mb-1">
-                  SSH Port
-                </label>
+                <label className="block text-[11.5px] text-[#a1a1aa] mb-1">Port</label>
                 <input
                   type="number"
                   value={sshPort}
                   onChange={(e) => setSshPort(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.10] bg-[#13151b] px-2.5 py-1.5 text-[12px] font-mono-num text-white/95 focus:outline-none focus:border-emerald-400/60"
+                  className="w-full rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#101012] px-2.5 py-1.5 text-[12.5px] font-mono-num text-[#f4f4f5] focus:outline-none focus:border-white/25"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-white/65 mb-1">
-                  Poll Every (sec)
-                </label>
+                <label className="block text-[11.5px] text-[#a1a1aa] mb-1">Poll (sec)</label>
                 <input
                   type="number"
                   min={3}
                   max={60}
                   value={pollSec}
                   onChange={(e) => setPollSec(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.10] bg-[#13151b] px-2.5 py-1.5 text-[12px] font-mono-num text-white/95 focus:outline-none focus:border-emerald-400/60"
+                  className="w-full rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#101012] px-2.5 py-1.5 text-[12.5px] font-mono-num text-[#f4f4f5] focus:outline-none focus:border-white/25"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-white/65 mb-1">
-                  Remote T3 Dir
-                </label>
+                <label className="block text-[11.5px] text-[#a1a1aa] mb-1">Remote data dir</label>
                 <input
                   type="text"
                   value={remoteT3Dir}
                   onChange={(e) => setRemoteT3Dir(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.10] bg-[#13151b] px-2.5 py-1.5 text-[12px] font-mono-num text-white/95 focus:outline-none focus:border-emerald-400/60"
+                  className="w-full rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#101012] px-2.5 py-1.5 text-[12.5px] font-mono-num text-[#f4f4f5] focus:outline-none focus:border-white/25"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-white/65 mb-1">
-                Private Key Path (optional — uses default ~/.ssh config if blank)
+              <label className="block text-[11.5px] text-[#a1a1aa] mb-1">
+                Private key path (optional)
               </label>
               <input
                 type="text"
                 value={sshKeyPath}
                 onChange={(e) => setSshKeyPath(e.target.value)}
-                placeholder="C:\Users\Dr.C\.ssh\oci_key"
-                className="w-full rounded-lg border border-white/[0.10] bg-[#13151b] px-2.5 py-1.5 text-[12px] font-mono-num text-white/95 focus:outline-none focus:border-emerald-400/60"
+                placeholder="Uses default ~/.ssh config when blank"
+                className="w-full rounded-lg border border-[rgba(255,255,255,0.08)] bg-[#101012] px-2.5 py-1.5 text-[12.5px] font-mono-num text-[#f4f4f5] placeholder:text-[#52525b] focus:outline-none focus:border-white/25"
               />
             </div>
 
@@ -316,125 +280,98 @@ export const EnvironmentsTab: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowAddForm(false)}
-                className="pressable rounded-lg px-3 py-1.5 text-[12px] text-white/60 hover:text-white cursor-pointer"
+                className="pressable rounded-lg px-3 py-1.5 text-[12px] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="pressable rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3.5 py-1.5 text-[12px] font-semibold text-black cursor-pointer"
+                className="pressable rounded-lg bg-[#f4f4f5] hover:bg-white px-3.5 py-1.5 text-[12px] font-medium text-[#101012] cursor-pointer"
               >
-                Save Cloud VM
+                Save VM
               </button>
             </div>
           </form>
         )}
 
-        {settings.remoteVms.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/[0.10] px-4 py-5 text-center">
-            <Server className="w-5 h-5 text-white/30 mx-auto mb-1.5" />
-            <p className="text-[12.5px] text-white/60">
-              No Cloud VMs configured yet.
-            </p>
-            <p className="text-[11.5px] text-white/40 mt-0.5">
-              Add your Oracle Cloud (OCI) VM via SSH to merge remote threads directly into the HUD and thread drawer.
-            </p>
+        {settings.remoteVms.length === 0 && !showAddForm ? (
+          <div className="px-4 py-3.5 text-[12.5px] text-[#71717a]">
+            Poll remote T3 Code threads over SSH from Oracle Cloud (OCI) or any Linux host.
           </div>
         ) : (
-          <div className="space-y-2">
-            {settings.remoteVms.map((vm) => {
-              const liveEnv = snapshot.environments.find((e) => e.id === vm.id);
-              const result = testResults[vm.id];
-              return (
-                <div
-                  key={vm.id}
-                  className="rounded-xl border border-white/[0.08] bg-[#0d0f14] p-3 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[13px] font-semibold text-white/95 truncate">
-                          {vm.label}
-                        </span>
-                        {liveEnv && (
-                          <span
-                            className={cn(
-                              "rounded-full px-2 py-0.5 text-[10px] font-medium",
-                              liveEnv.status === "online"
-                                ? "bg-emerald-500/15 text-emerald-300"
-                                : liveEnv.status === "error"
-                                  ? "bg-rose-500/15 text-rose-300"
-                                  : "bg-white/[0.07] text-white/55",
-                            )}
-                          >
-                            {liveEnv.status}
-                            {liveEnv.workingCount > 0 ? ` · ${liveEnv.workingCount} run` : ""}
-                          </span>
-                        )}
-                      </div>
-                      <div className="font-mono-num text-[11px] text-white/45 mt-0.5 truncate">
-                        ssh -p {vm.sshPort} {vm.sshTarget} · every {vm.pollIntervalSec}s
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => void handleTestVm(vm)}
-                        disabled={testingId === vm.id}
-                        className="pressable inline-flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.05] hover:bg-white/[0.10] px-2.5 py-1 text-[11px] font-medium text-white/80 cursor-pointer disabled:opacity-50"
-                      >
-                        {testingId === vm.id && <Loader2 className="w-3 h-3 animate-spin" />}
-                        Test
-                      </button>
-                      <ToggleSwitch
-                        checked={vm.enabled}
-                        onCheckedChange={(v) => handleToggleVm(vm.id, v)}
-                        ariaLabel={`Toggle ${vm.label}`}
+          settings.remoteVms.map((vm) => {
+            const liveEnv = snapshot.environments.find((e) => e.id === vm.id);
+            const result = testResults[vm.id];
+            return (
+              <div key={vm.id} className="px-4 py-3 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full shrink-0"
+                        style={{
+                          backgroundColor:
+                            liveEnv?.status === "online"
+                              ? "#22c55e"
+                              : liveEnv?.status === "error"
+                                ? "#ef4444"
+                                : "#52525b",
+                        }}
                       />
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveVm(vm.id)}
-                        aria-label={`Remove ${vm.label}`}
-                        className="pressable rounded-lg p-1.5 text-white/40 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <span className="text-[13px] font-medium text-[#f4f4f5] truncate">
+                        {vm.label}
+                      </span>
+                    </div>
+                    <div className="font-mono-num text-[11.5px] text-[#71717a] mt-0.5 truncate">
+                      {vm.sshTarget}:{vm.sshPort} · every {vm.pollIntervalSec}s
                     </div>
                   </div>
 
-                  {result && (
-                    <div
-                      className={cn(
-                        "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11.5px]",
-                        result.ok
-                          ? "bg-emerald-500/10 text-emerald-300"
-                          : "bg-rose-500/10 text-rose-300",
-                      )}
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleTestVm(vm)}
+                      disabled={testingId === vm.id}
+                      className="pressable inline-flex items-center gap-1 rounded-md border border-[rgba(255,255,255,0.10)] bg-[#1d1d21] hover:bg-[#27272a] px-2.5 py-1 text-[11.5px] font-medium text-[#d4d4d8] cursor-pointer disabled:opacity-50"
                     >
-                      {result.ok ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <XCircle className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span className="truncate flex-1">{result.message}</span>
-                      <span className="font-mono-num text-[10.5px] opacity-75 shrink-0">
-                        {result.latencyMs}ms
-                      </span>
-                    </div>
-                  )}
-
-                  {liveEnv?.lastError && !result && (
-                    <div className="text-[11px] text-rose-300/80 font-mono-num truncate">
-                      {liveEnv.lastError}
-                    </div>
-                  )}
+                      {testingId === vm.id && <Loader2 className="w-3 h-3 animate-spin" />}
+                      Test
+                    </button>
+                    <ToggleSwitch
+                      checked={vm.enabled}
+                      onCheckedChange={(v) => handleToggleVm(vm.id, v)}
+                      ariaLabel={`Toggle ${vm.label}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveVm(vm.id)}
+                      aria-label={`Remove ${vm.label}`}
+                      className="pressable rounded-md p-1 text-[#71717a] hover:text-[#f4f4f5] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                    </button>
+                  </div>
                 </div>
-              );
-            })}
-          </div>
+
+                {result && (
+                  <div className="flex items-center justify-between text-[11.5px] text-[#a1a1aa]">
+                    <span className="truncate">{result.message}</span>
+                    <span className="font-mono-num text-[#71717a] shrink-0 ml-2">
+                      {result.latencyMs}ms
+                    </span>
+                  </div>
+                )}
+
+                {liveEnv?.lastError && !result && (
+                  <div className="text-[11.5px] text-red-400/90 font-mono-num truncate">
+                    {liveEnv.lastError}
+                  </div>
+                )}
+              </div>
+            );
+          })
         )}
-      </SectionCard>
+      </SettingsGroup>
     </div>
   );
 };

@@ -1,7 +1,7 @@
 import React, { useId } from "react";
 
 interface ProgressRingProps {
-  ratio: number; // 0..1
+  ratio: number;
   size?: number;
   strokeColor: string;
   trackColor: string;
@@ -9,12 +9,12 @@ interface ProgressRingProps {
 
 export const ProgressRing: React.FC<ProgressRingProps> = ({
   ratio,
-  size = 15,
+  size = 14,
   strokeColor,
   trackColor,
 }) => {
   const clamped = Math.max(0, Math.min(1, ratio));
-  const strokeWidth = Math.max(2, size * 0.14);
+  const strokeWidth = Math.max(1.8, size * 0.14);
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - clamped);
@@ -51,7 +51,7 @@ export const ProgressRing: React.FC<ProgressRingProps> = ({
 };
 
 interface ProgressBarProps {
-  ratio: number; // 0..1
+  ratio: number;
   width?: number;
   height?: number;
   fillColor: string;
@@ -60,8 +60,8 @@ interface ProgressBarProps {
 
 export const ProgressBar: React.FC<ProgressBarProps> = ({
   ratio,
-  width = 24,
-  height = 5,
+  width = 22,
+  height = 4,
   fillColor,
   trackColor,
 }) => {
@@ -88,25 +88,19 @@ interface ActivitySparklineProps {
   width?: number;
   height?: number;
   strokeColor: string;
-  fillColor?: string;
 }
 
-/**
- * Cleanmeter-inspired faded-edge horizontal telemetry waveform.
- * Fades softly at both edges (0->18% and 82->100%) with sharp spike vertices
- * resting cleanly on a quiet baseline.
- */
 export const ActivitySparkline: React.FC<ActivitySparklineProps> = ({
   series,
-  width = 58,
-  height = 14,
+  width = 52,
+  height = 10,
   strokeColor,
 }) => {
   const gradId = useId();
   const values = series.length > 1 ? series : [0, 0, 0, 0, 0, 0];
   const peak = Math.max(4, ...values);
-  const padTop = 1.5;
-  const baseline = height - 1.5;
+  const padTop = 1;
+  const baseline = height - 1;
   const usableH = Math.max(3, baseline - padTop);
   const stepX = width / Math.max(1, values.length - 1);
 
@@ -129,8 +123,8 @@ export const ActivitySparkline: React.FC<ActivitySparklineProps> = ({
       <defs>
         <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor={strokeColor} stopOpacity="0" />
-          <stop offset="18%" stopColor={strokeColor} stopOpacity="0.95" />
-          <stop offset="82%" stopColor={strokeColor} stopOpacity="0.95" />
+          <stop offset="20%" stopColor={strokeColor} stopOpacity="0.92" />
+          <stop offset="80%" stopColor={strokeColor} stopOpacity="0.92" />
           <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
         </linearGradient>
       </defs>
@@ -138,7 +132,7 @@ export const ActivitySparkline: React.FC<ActivitySparklineProps> = ({
         d={linePath}
         fill="none"
         stroke={`url(#${gradId})`}
-        strokeWidth={1.35}
+        strokeWidth={1.2}
         strokeLinecap="round"
         strokeLinejoin="miter"
       />
@@ -146,52 +140,40 @@ export const ActivitySparkline: React.FC<ActivitySparklineProps> = ({
   );
 };
 
-interface HearthEmblemProps {
+interface HearthMarkProps {
   size?: number;
-  status?: "working" | "attention" | "idle" | "offline";
+  dotColor?: string;
 }
 
-export const HearthEmblem: React.FC<HearthEmblemProps> = ({
-  size = 18,
-  status = "working",
-}) => {
-  const coreColor =
-    status === "attention"
-      ? "#fbbf24"
-      : status === "working"
-        ? "#34d399"
-        : status === "idle"
-          ? "#f59e0b"
-          : "#71717a";
-
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      className="shrink-0"
-      aria-hidden="true"
-    >
-      <rect
-        x="1.5"
-        y="4.5"
-        width="21"
-        height="15"
-        rx="7.5"
-        fill="rgba(0,0,0,0.38)"
-        stroke="rgba(255,248,238,0.18)"
-        strokeWidth="1.2"
-      />
-      <circle cx="8" cy="12" r="4" fill={coreColor} fillOpacity="0.24" />
-      <circle cx="8" cy="12" r="2.2" fill={coreColor} />
-      <path
-        d="M12.5 13.2 L14.2 13.2 L15.4 9.8 L17.1 14.3 L18.5 11.1 L19.6 12.6 L20.8 12.6"
-        stroke={coreColor}
-        strokeWidth="1.35"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-};
+export const HearthMark: React.FC<HearthMarkProps> = ({
+  size = 20,
+  dotColor = "#22c55e",
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    className="shrink-0"
+    aria-hidden="true"
+  >
+    <rect
+      x="1.5"
+      y="5"
+      width="21"
+      height="14"
+      rx="7"
+      fill="#0b0b0d"
+      stroke="rgba(255,255,255,0.16)"
+      strokeWidth="1.25"
+    />
+    <circle cx="8" cy="12" r="2.2" fill={dotColor} />
+    <path
+      d="M12.2 13.2 L14 13.2 L15.2 9.6 L16.9 14.2 L18.3 11.2 L19.4 12.6 L20.6 12.6"
+      stroke="#f4f4f5"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);

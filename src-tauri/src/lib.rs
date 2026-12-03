@@ -100,7 +100,7 @@ pub fn run() {
             commands::get_platform,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running T3 Monitor");
+        .expect("error while running T3 Hearth");
 }
 
 fn register_default_shortcuts(app: &tauri::AppHandle, settings: &types::MonitorSettings) {
@@ -208,16 +208,16 @@ async fn telemetry_loop(app: tauri::AppHandle) {
             if settings.enable_os_notifications {
                 let (title, body) = match alert.kind.as_str() {
                     "attention" => (
-                        format!("T3 Code needs input · {}", alert.environment_label),
-                        format!("{} ({})", alert.title, alert.project_title),
+                        format!("T3 Hearth · Waiting on you ({})", alert.environment_label),
+                        format!("{} — {}", alert.title, alert.project_title),
                     ),
                     "failed" => (
-                        format!("T3 thread failed · {}", alert.environment_label),
-                        format!("{} ({})", alert.title, alert.project_title),
+                        format!("T3 Hearth · Thread hit an error ({})", alert.environment_label),
+                        format!("{} — {}", alert.title, alert.project_title),
                     ),
                     _ => (
-                        format!("T3 thread finished · {}", alert.environment_label),
-                        format!("{} ({})", alert.title, alert.project_title),
+                        format!("T3 Hearth · Thread finished ({})", alert.environment_label),
+                        format!("{} — {}", alert.title, alert.project_title),
                     ),
                 };
                 let _ = app.notification().builder().title(title).body(body).show();

@@ -40,7 +40,7 @@ export const App: React.FC = () => {
     if (!stage || !hud) return;
 
     const recalc = () => {
-      const avail = Math.max(240, stage.clientWidth - (previewSurface === "taskbar" ? 136 : 36));
+      const avail = Math.max(240, stage.clientWidth - (previewSurface === "taskbar" ? 188 : 36));
       const natural = hud.scrollWidth;
       if (natural > avail) {
         setPreviewScale(Math.max(0.68, avail / natural));

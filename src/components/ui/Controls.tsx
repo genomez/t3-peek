@@ -22,16 +22,16 @@ export const ToggleSwitch: React.FC<ToggleSwitchProps> = ({
     disabled={disabled}
     aria-label={ariaLabel}
     className={cn(
-      "pressable relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 disabled:opacity-40 disabled:cursor-not-allowed",
-      checked
-        ? "bg-emerald-500 border-emerald-400/40"
-        : "bg-white/[0.08] border-white/[0.12]",
+      "pressable relative inline-flex h-[20px] w-[36px] shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 disabled:opacity-40 disabled:cursor-not-allowed",
+      checked ? "bg-[#f4f4f5]" : "bg-[#27272a]",
     )}
   >
     <SwitchPrimitive.Thumb
       className={cn(
-        "pointer-events-none block h-[16px] w-[16px] rounded-full bg-white shadow-sm transition-transform duration-150",
-        checked ? "translate-x-[18px]" : "translate-x-[2px]",
+        "pointer-events-none block h-[14px] w-[14px] rounded-full transition-transform duration-150",
+        checked
+          ? "translate-x-[19px] bg-[#101012]"
+          : "translate-x-[3px] bg-[#a1a1aa]",
       )}
     />
   </SwitchPrimitive.Root>
@@ -65,46 +65,42 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
     }}
     className="relative flex w-full touch-none select-none items-center h-5"
   >
-    <SliderPrimitive.Track className="relative h-[5px] w-full grow overflow-hidden rounded-full bg-white/[0.10]">
-      <SliderPrimitive.Range className="absolute h-full bg-emerald-400" />
+    <SliderPrimitive.Track className="relative h-[4px] w-full grow overflow-hidden rounded-full bg-[#27272a]">
+      <SliderPrimitive.Range className="absolute h-full bg-[#e4e4e7]" />
     </SliderPrimitive.Track>
-    <SliderPrimitive.Thumb className="block h-4 w-4 rounded-full border border-emerald-300/60 bg-white shadow transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 cursor-pointer" />
+    <SliderPrimitive.Thumb className="block h-3.5 w-3.5 rounded-full bg-[#f4f4f5] shadow-sm transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 cursor-pointer" />
   </SliderPrimitive.Root>
 );
 
-interface SectionCardProps {
-  title: string;
-  description?: string;
+interface SettingsGroupProps {
+  title?: string;
   action?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
 }
 
-export const SectionCard: React.FC<SectionCardProps> = ({
+export const SettingsGroup: React.FC<SettingsGroupProps> = ({
   title,
-  description,
   action,
   children,
   className,
 }) => (
-  <section
-    className={cn(
-      "rounded-2xl border border-[rgba(255,248,238,0.08)] bg-[#141418] p-4 shadow-[0_1px_0_rgba(255,248,238,0.03)_inset]",
-      className,
-    )}
-  >
-    <div className="flex items-start justify-between gap-3 mb-3.5">
-      <div>
-        <h3 className="font-display text-[14px] font-semibold text-[#f5f2eb]">
-          {title}
-        </h3>
-        {description && (
-          <p className="mt-0.5 text-[12px] text-[#9b978f]">{description}</p>
+  <section className={cn("space-y-2", className)}>
+    {(title || action) && (
+      <div className="flex items-center justify-between px-1">
+        {title ? (
+          <h2 className="font-display text-[12.5px] font-medium text-[#a1a1aa]">
+            {title}
+          </h2>
+        ) : (
+          <span />
         )}
+        {action}
       </div>
-      {action}
+    )}
+    <div className="rounded-[12px] border border-[rgba(255,255,255,0.08)] bg-[#161619] divide-y divide-[rgba(255,255,255,0.06)]">
+      {children}
     </div>
-    <div className="space-y-3">{children}</div>
   </section>
 );
 
@@ -115,11 +111,36 @@ interface SettingRowProps {
 }
 
 export const SettingRow: React.FC<SettingRowProps> = ({ label, hint, control }) => (
-  <div className="flex items-center justify-between gap-4 py-1">
+  <div className="flex items-center justify-between gap-4 px-4 py-3">
     <div className="min-w-0">
-      <div className="text-[13px] font-medium text-[#ede9e0]">{label}</div>
-      {hint && <div className="text-[11.5px] text-[#8d8980] mt-0.5">{hint}</div>}
+      <div className="text-[13px] font-medium text-[#f4f4f5] leading-snug">{label}</div>
+      {hint && <div className="text-[12px] text-[#71717a] mt-0.5 leading-snug">{hint}</div>}
     </div>
     <div className="shrink-0">{control}</div>
   </div>
 );
+
+interface KeycapSequenceProps {
+  shortcut: string;
+  platform: string;
+}
+
+export const KeycapSequence: React.FC<KeycapSequenceProps> = ({ shortcut, platform }) => {
+  const isMac = platform === "macos";
+  const parts = shortcut.split("+").map((part) => {
+    if (part === "CommandOrControl") return isMac ? "⌘" : "Ctrl";
+    if (part === "Shift") return isMac ? "⇧" : "Shift";
+    if (part === "Alt") return isMac ? "⌥" : "Alt";
+    return part;
+  });
+
+  return (
+    <span className="inline-flex items-center gap-1">
+      {parts.map((key) => (
+        <kbd key={key} className="kbd-cap">
+          {key}
+        </kbd>
+      ))}
+    </span>
+  );
+};

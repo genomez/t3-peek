@@ -1,8 +1,8 @@
 {
-  "name": "t3-monitor",
+  "name": "t3-hearth",
   "private": true,
   "version": "0.1.0",
-  "description": "A clean, minimal real-time desktop HUD and taskbar monitor for T3 Code threads, subagents, approvals, and cloud VMs.",
+  "description": "T3 Hearth — A cozy, minimal real-time desktop HUD and taskbar companion for T3 Code.",
   "license": "MIT",
   "type": "module",
   "scripts": {

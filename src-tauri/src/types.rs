@@ -123,6 +123,18 @@ pub enum ThemeMode {
     Light,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum GaugeStyle {
+    Ring,
+    Bar,
+    Minimal,
+}
+
+fn default_gauge_style() -> GaugeStyle {
+    GaugeStyle::Ring
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteVmConfig {
@@ -169,6 +181,8 @@ pub struct MonitorSettings {
     pub taskbar_offset_x: i32,
     pub monitor_index: usize,
     pub theme_mode: ThemeMode,
+    #[serde(default = "default_gauge_style")]
+    pub gauge_style: GaugeStyle,
     pub pill_opacity: f64,
     pub backdrop_blur: bool,
     pub label_font_size: u32,
@@ -205,6 +219,7 @@ impl Default for MonitorSettings {
             taskbar_offset_x: 12,
             monitor_index: 0,
             theme_mode: ThemeMode::Dark,
+            gauge_style: GaugeStyle::Ring,
             pill_opacity: 0.42,
             backdrop_blur: true,
             label_font_size: 11,

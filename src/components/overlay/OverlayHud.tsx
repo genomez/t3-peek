@@ -161,16 +161,20 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               : "1px solid rgba(28, 25, 23, 0.06)",
           }}
         >
-          <span className="relative flex h-2.5 w-2.5 items-center justify-center">
-            {(snapshot.workingCount > 0 || snapshot.attentionCount > 0) && (
-              <span
-                className="animate-ember-breathe absolute -inset-1 rounded-full"
-                style={{ backgroundColor: emberDotColor, opacity: 0.25 }}
-              />
-            )}
+          <span className="relative flex h-2 w-2 items-center justify-center">
             <span
-              className="relative h-2 w-2 rounded-full"
-              style={{ backgroundColor: emberDotColor }}
+              className={cn(
+                "block h-2 w-2 rounded-full",
+                (snapshot.workingCount > 0 || snapshot.attentionCount > 0) &&
+                  "animate-ember-breathe",
+              )}
+              style={{
+                backgroundColor: emberDotColor,
+                boxShadow:
+                  snapshot.workingCount > 0 || snapshot.attentionCount > 0
+                    ? `0 0 8px ${emberDotColor}`
+                    : undefined,
+              }}
             />
           </span>
         </button>

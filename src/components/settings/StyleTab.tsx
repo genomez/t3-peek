@@ -8,8 +8,9 @@ import {
   PanelBottom,
   Sun,
 } from "lucide-react";
+import { ProgressBar, ProgressRing } from "@/components/overlay/MicroGauges";
 import { RangeSlider, SectionCard, SettingRow, ToggleSwitch } from "@/components/ui/Controls";
-import type { ScreenAnchor, TaskbarSide } from "@/lib/types";
+import type { GaugeStyle, ScreenAnchor, TaskbarSide } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useMonitorStore } from "@/stores/monitor-store";
 
@@ -268,8 +269,59 @@ export const StyleTab: React.FC = () => {
             )}
           >
             <Sun className="w-3.5 h-3.5" />
-            Light Frosted
+            Paper Light
           </button>
+        </div>
+
+        {/* Cleanmeter-inspired Gauge Style Picker */}
+        <div className="pt-1">
+          <div className="text-[12px] font-medium text-[#d6d1c7] mb-2">Gauge Style</div>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                ["ring", "Progress Ring"],
+                ["bar", "Progress Bar"],
+                ["minimal", "Numbers Only"],
+              ] as [GaugeStyle, string][]
+            ).map(([style, label]) => {
+              const active = settings.gaugeStyle === style;
+              return (
+                <button
+                  key={style}
+                  type="button"
+                  onClick={() => void updateSettings({ gaugeStyle: style })}
+                  className={cn(
+                    "pressable flex flex-col items-center justify-center gap-2 rounded-xl border py-2.5 px-2 cursor-pointer transition-colors",
+                    active
+                      ? "border-emerald-400/50 bg-emerald-500/12 text-emerald-200"
+                      : "border-white/[0.08] bg-white/[0.02] text-white/65 hover:text-white hover:bg-white/[0.04]",
+                  )}
+                >
+                  <div className="h-5 flex items-center justify-center gap-1.5">
+                    {style === "ring" && (
+                      <ProgressRing
+                        ratio={0.72}
+                        size={16}
+                        strokeColor="#34d399"
+                        trackColor="rgba(255,255,255,0.14)"
+                      />
+                    )}
+                    {style === "bar" && (
+                      <ProgressBar
+                        ratio={0.72}
+                        width={26}
+                        height={5}
+                        fillColor="#34d399"
+                        trackColor="rgba(255,255,255,0.14)"
+                      />
+                    )}
+                    <span className="font-mono-num text-[12px] font-semibold">2</span>
+                  </div>
+                  <span className="text-[11px] font-medium">{label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="space-y-1.5 pt-1">

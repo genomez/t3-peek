@@ -33,15 +33,27 @@ impl Default for OverlayLayoutState {
     }
 }
 
-pub fn list_monitors(app: &AppHandle) -> Vec<DisplayMonitorInfo> {
+fn sorted_monitors(app: &AppHandle) -> (Vec<tauri::Monitor>, Option<String>) {
     let primary_name = app
         .primary_monitor()
         .ok()
         .flatten()
         .and_then(|m| m.name().cloned());
 
-    app.available_monitors()
-        .unwrap_or_default()
+    let mut monitors = app.available_monitors().unwrap_or_default();
+    if let Some(ref p_name) = primary_name {
+        monitors.sort_by_key(|m| {
+            let is_primary = m.name().map(|n| n == p_name).unwrap_or(false);
+            if is_primary { 0 } else { 1 }
+        });
+    }
+    (monitors, primary_name)
+}
+
+pub fn list_monitors(app: &AppHandle) -> Vec<DisplayMonitorInfo> {
+    let (monitors, primary_name) = sorted_monitors(app);
+
+    monitors
         .into_iter()
         .enumerate()
         .map(|(index, m)| {
@@ -121,7 +133,7 @@ fn apply_overlay_layout_with_dims(
     settings: &MonitorSettings,
     dims: OverlayDimensions,
 ) {
-    let monitors = app.available_monitors().unwrap_or_default();
+    let (monitors, _) = sorted_monitors(app);
     let monitor = monitors
         .get(settings.monitor_index)
         .or_else(|| monitors.first());

@@ -132,13 +132,14 @@ export const App: React.FC = () => {
                     <div className="w-5 h-5 rounded bg-white/30" />
                     <div className="w-5 h-5 rounded bg-amber-300/50" />
                   </div>
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-3">
                     <div
                       ref={hudMeasureRef}
-                      style={{
-                        transform: previewScale < 1 ? `scale(${previewScale})` : undefined,
-                        transformOrigin: "right center",
-                      }}
+                      style={
+                        previewScale < 1
+                          ? ({ zoom: previewScale } as React.CSSProperties)
+                          : undefined
+                      }
                     >
                       <OverlayHud
                         snapshot={snapshot}
@@ -158,10 +159,11 @@ export const App: React.FC = () => {
               ) : (
                 <div
                   ref={hudMeasureRef}
-                  style={{
-                    transform: previewScale < 1 ? `scale(${previewScale})` : undefined,
-                    transformOrigin: "center center",
-                  }}
+                  style={
+                    previewScale < 1
+                      ? ({ zoom: previewScale } as React.CSSProperties)
+                      : undefined
+                  }
                 >
                   <OverlayHud
                     snapshot={snapshot}

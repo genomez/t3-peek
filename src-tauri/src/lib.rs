@@ -160,9 +160,9 @@ async fn telemetry_loop(app: tauri::AppHandle) {
         .await
         .unwrap_or_default();
 
-        // Refresh configured T3 Code provider limits / rolling usage windows every 15s
+        // Refresh configured T3 Code provider limits / rolling usage windows every 5s
         let should_refresh_limits = last_limits_probe
-            .map(|t| t.elapsed() >= Duration::from_secs(15))
+            .map(|t| t.elapsed() >= Duration::from_secs(5))
             .unwrap_or(true);
         if should_refresh_limits {
             last_limits_probe = Some(Instant::now());

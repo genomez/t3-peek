@@ -7,17 +7,8 @@ import { isTauriRuntime } from "@/lib/tauri";
 import { useMonitorStore } from "@/stores/monitor-store";
 
 export const TopBar: React.FC = () => {
-  const snapshot = useMonitorStore((s) => s.snapshot);
   const settings = useMonitorStore((s) => s.settings);
   const updateSettings = useMonitorStore((s) => s.updateSettings);
-
-  const dotColor = !snapshot.serverOnline
-    ? "#52525b"
-    : snapshot.attentionCount > 0
-      ? "#eab308"
-      : snapshot.workingCount > 0
-        ? "#22c55e"
-        : "#71717a";
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0 || !isTauriRuntime()) return;
@@ -40,11 +31,6 @@ export const TopBar: React.FC = () => {
         <span className="font-display text-[14.5px] font-semibold tracking-[-0.01em] text-[#f4f4f5]">
           T3 Peek
         </span>
-        <span
-          className="h-1.5 w-1.5 rounded-full shrink-0"
-          style={{ backgroundColor: dotColor }}
-          title={snapshot.serverOnline ? "Connected to T3 Code" : "T3 Code offline"}
-        />
       </div>
 
       <div className="flex items-center gap-4">

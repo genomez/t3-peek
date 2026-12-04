@@ -147,9 +147,10 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
         }
     }
 
-    // 3. Query statev2.sqlite for run counts (tooltip context) and any active quota-reached countdowns
+    // 3. Query statev2.sqlite for run counts (tooltip context), latest successful run, and active quota countdowns
     let mut runs_5h: HashMap<String, u32> = HashMap::new();
     let mut runs_7d: HashMap<String, u32> = HashMap::new();
+    let mut last_ok_at: HashMap<String, DateTime<Utc>> = HashMap::new();
     let mut active_quota_resets: HashMap<String, ActiveQuotaReset> = HashMap::new();
 
     let db_path = data_dir.join("statev2.sqlite");
@@ -166,6 +167,7 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
                 &cached_limits,
                 &mut runs_5h,
                 &mut runs_7d,
+                &mut last_ok_at,
                 &mut active_quota_resets,
             );
         }
@@ -199,10 +201,14 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
         let cache = cached_limits.get(&meta.id);
         let reset = active_quota_resets.get(&meta.id).copied();
 
-        // Only treat a SQLite quota-reached error as active if it hasn't expired AND
-        // isn't older than a fresh live probe that returned valid windows.
+        // Only treat a SQLite quota-reached error as active if:
+        //  1) its countdown hasn't expired,
+        //  2) no newer run succeeded/started on this provider since the error, AND
+        //  3) it isn't older than a fresh live probe that returned valid windows.
+        let newer_ok = last_ok_at.get(&meta.id).copied();
         let sqlite_quota_active = reset
             .filter(|r| r.resets_at > now)
+            .filter(|r| newer_ok.map(|ok_ts| r.error_at > ok_ts).unwrap_or(true))
             .filter(|r| {
                 let fresh_cache_windows = cache
                     .filter(|c| !c.windows.is_empty())
@@ -570,6 +576,7 @@ fn infer_bucket_prefix(w: &CachedUsageWindow) -> Option<String> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn collect_sqlite_provider_usage(
     conn: &Connection,
     now: DateTime<Utc>,
@@ -577,6 +584,7 @@ fn collect_sqlite_provider_usage(
     cached_limits: &HashMap<String, CachedProviderLimits>,
     runs_5h: &mut HashMap<String, u32>,
     runs_7d: &mut HashMap<String, u32>,
+    last_ok_at: &mut HashMap<String, DateTime<Utc>>,
     active_quota_resets: &mut HashMap<String, ActiveQuotaReset>,
 ) {
     let cutoff_5h = (now - Duration::hours(5)).to_rfc3339();
@@ -587,7 +595,8 @@ fn collect_sqlite_provider_usage(
             "SELECT COALESCE(NULLIF(provider_instance_id, ''), provider) AS pid,
                     provider,
                     SUM(CASE WHEN requested_at >= ?1 THEN 1 ELSE 0 END) AS cnt_5h,
-                    COUNT(*) AS cnt_7d
+                    COUNT(*) AS cnt_7d,
+                    MAX(CASE WHEN status IN ('completed', 'running') THEN requested_at END) AS last_ok
              FROM orchestration_v2_projection_runs
              WHERE requested_at >= ?2 AND COALESCE(provider_instance_id, provider) IS NOT NULL
              GROUP BY pid, provider",
@@ -598,11 +607,26 @@ fn collect_sqlite_provider_usage(
                     row.get::<_, Option<String>>(1)?,
                     row.get::<_, i64>(2)?,
                     row.get::<_, i64>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             }) {
-                for (pid, prov, c5, c7) in rows.flatten() {
+                for (pid, prov, c5, c7, ok_str) in rows.flatten() {
                     *runs_5h.entry(pid.clone()).or_insert(0) += c5.max(0) as u32;
                     *runs_7d.entry(pid.clone()).or_insert(0) += c7.max(0) as u32;
+                    if let Some(ts) = ok_str
+                        .as_deref()
+                        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                        .map(|dt| dt.with_timezone(&Utc))
+                    {
+                        last_ok_at
+                            .entry(pid.clone())
+                            .and_modify(|cur| {
+                                if ts > *cur {
+                                    *cur = ts;
+                                }
+                            })
+                            .or_insert(ts);
+                    }
 
                     // Do not resurrect providers explicitly disabled/uninstalled in T3 cache
                     if let Some(c) = cached_limits.get(&pid) {

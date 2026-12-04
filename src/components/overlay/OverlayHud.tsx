@@ -1,15 +1,17 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HudPill } from "./HudPill";
 import { ActivitySparkline, ProgressBar, ProgressRing } from "./MicroGauges";
 import { ThreadPopover } from "./ThreadPopover";
-import type {
-  AlertEvent,
-  MonitorSettings,
-  MonitorSnapshot,
-  TaskbarMetrics,
-  ThreadSummary,
+import {
+  PILL_FONT_STACKS,
+  type AlertEvent,
+  type EnvironmentSummary,
+  type MonitorSettings,
+  type MonitorSnapshot,
+  type TaskbarMetrics,
+  type ThreadSummary,
 } from "@/lib/types";
-import { cn, formatElapsed, truncateLabel } from "@/lib/utils";
+import { cn, formatElapsed } from "@/lib/utils";
 
 interface OverlayHudProps {
   snapshot: MonitorSnapshot;
@@ -25,10 +27,142 @@ interface OverlayHudProps {
 function getThreadDisplayLabel(thread: ThreadSummary): string {
   const title = thread.title.trim();
   const lower = title.toLowerCase();
-  if (title.length > 0 && lower !== "new thread" && lower !== "untitled" && lower !== "untitled thread") {
+  if (
+    title.length > 0 &&
+    lower !== "new thread" &&
+    lower !== "untitled" &&
+    lower !== "untitled thread"
+  ) {
     return title;
   }
   return thread.projectTitle || "Active thread";
+}
+
+interface ScrollingTitleProps {
+  text: string;
+  enabled: boolean;
+  fontSize: number;
+  color: string;
+  fontFamily: string;
+}
+
+const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
+  text,
+  enabled,
+  fontSize,
+  color,
+  fontFamily,
+}) => {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
+  const [overflowPx, setOverflowPx] = useState(0);
+
+  useLayoutEffect(() => {
+    if (!enabled) {
+      setOverflowPx(0);
+      return;
+    }
+    const wrap = wrapRef.current;
+    const inner = textRef.current;
+    if (!wrap || !inner) return;
+    const diff = Math.ceil(inner.scrollWidth - wrap.clientWidth);
+    setOverflowPx(diff > 3 ? diff + 6 : 0);
+  }, [text, enabled, fontSize, fontFamily]);
+
+  const shouldScroll = enabled && overflowPx > 0;
+  const durationSec = Math.max(4.5, Math.min(14, overflowPx / 26 + 3));
+
+  return (
+    <div
+      ref={wrapRef}
+      className={cn(
+        "title-marquee-wrap min-w-0 flex-1 overflow-hidden",
+        !shouldScroll && "flex items-center",
+      )}
+    >
+      <span
+        ref={textRef}
+        className={cn(
+          "font-medium leading-tight",
+          shouldScroll ? "title-marquee-active" : "block truncate",
+        )}
+        style={
+          {
+            fontSize,
+            color,
+            fontFamily,
+            "--marquee-shift": `-${overflowPx}px`,
+            "--marquee-duration": `${durationSec.toFixed(1)}s`,
+          } as React.CSSProperties
+        }
+      >
+        {text}
+      </span>
+    </div>
+  );
+};
+
+interface VmDotVisual {
+  color: string;
+  pulsing: boolean;
+  label: string;
+  severity: "running" | "connected" | "warning" | "error";
+}
+
+function classifyVmDot(env: EnvironmentSummary): VmDotVisual {
+  const status = env.status.toLowerCase();
+  const errLower = (env.lastError ?? "").toLowerCase();
+  const isConnIssue =
+    status === "offline" ||
+    status === "unreachable" ||
+    status === "disconnected" ||
+    errLower.includes("timed out") ||
+    errLower.includes("timeout") ||
+    errLower.includes("connection refused") ||
+    errLower.includes("unreachable") ||
+    errLower.includes("could not resolve");
+
+  if (env.workingCount > 0) {
+    return {
+      color: "#14b8a6",
+      pulsing: true,
+      label: `${env.label} — Running ${env.workingCount} thread${env.workingCount === 1 ? "" : "s"}`,
+      severity: "running",
+    };
+  }
+  if (env.attentionCount > 0) {
+    return {
+      color: "#eab308",
+      pulsing: false,
+      label: `${env.label} — ${env.attentionCount} waiting for input`,
+      severity: "warning",
+    };
+  }
+  if (isConnIssue) {
+    return {
+      color: "#eab308",
+      pulsing: false,
+      label: `${env.label} — Connection issue${env.lastError ? `: ${env.lastError}` : " (offline)"}`,
+      severity: "warning",
+    };
+  }
+  if (status === "error") {
+    return {
+      color: "#ef4444",
+      pulsing: false,
+      label: `${env.label} — Error${env.lastError ? `: ${env.lastError}` : ""}`,
+      severity: "error",
+    };
+  }
+  return {
+    color: "#22c55e",
+    pulsing: false,
+    label:
+      env.kind === "ssh_vm"
+        ? `${env.label} — Connected (idle)`
+        : `${env.label} — Connected (T3 Connect peer)`,
+    severity: "connected",
+  };
 }
 
 export const OverlayHud: React.FC<OverlayHudProps> = ({
@@ -65,14 +199,15 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     return () => clearInterval(id);
   }, [hasRunning]);
 
-  // Smoothly cycle through every active thread every 5 seconds when >1 thread is active
+  // Smoothly cycle through every active thread every 5s (7s if horizontal marquee scroll is on)
+  const cycleMs = settings.scrollThreadTitle ? 7000 : 5000;
   useEffect(() => {
     if (activeThreads.length <= 1 || tickerPaused) return;
     const id = setInterval(() => {
       setTickerIndex((prev) => (prev + 1) % activeThreads.length);
-    }, 5000);
+    }, cycleMs);
     return () => clearInterval(id);
-  }, [activeThreads.length, tickerPaused]);
+  }, [activeThreads.length, tickerPaused, cycleMs]);
 
   const safeTickerIdx =
     activeThreads.length > 0 ? tickerIndex % activeThreads.length : 0;
@@ -94,7 +229,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     snapshot.attentionCount === 0 &&
     activeThreads.length === 0;
 
-  // Dynamic taskbar slimming: shrink down cleanly when idle or space-constrained
+  // Dynamic taskbar slimming: shrink cleanly when idle or space-constrained
   const showWaitPill =
     settings.showAttentionPill &&
     (!(isEssential || tightTaskbar) || snapshot.attentionCount > 0);
@@ -116,23 +251,16 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     () => snapshot.environments.filter((e) => e.kind !== "local"),
     [snapshot.environments],
   );
-  const remoteWorking = remoteEnvs.reduce((acc, e) => acc + e.workingCount, 0);
-  const remoteAttention = remoteEnvs.reduce((acc, e) => acc + e.attentionCount, 0);
-  const remoteOnlineCount = remoteEnvs.filter(
-    (e) => e.status === "online" || e.status === "reachable",
-  ).length;
-  const hasRemoteError = remoteEnvs.some(
-    (e) => e.status === "error" || e.status === "offline",
-  );
-  const hasSshVms = remoteEnvs.some((e) => e.kind === "ssh_vm");
+  const vmDots = useMemo(() => remoteEnvs.map(classifyVmDot), [remoteEnvs]);
+  const hasVmActivityOrIssue = vmDots.some((d) => d.severity !== "connected");
 
   const showVmPill =
     settings.showRemoteBadge &&
     remoteEnvs.length > 0 &&
-    (!(autoFit && isIdle && !previewMode) ||
-      remoteWorking > 0 ||
-      remoteAttention > 0 ||
-      remoteOnlineCount === 0);
+    (!(autoFit && isIdle && !previewMode) || hasVmActivityOrIssue);
+
+  const pillFontFamily =
+    PILL_FONT_STACKS[settings.pillFont]?.family ?? PILL_FONT_STACKS.instrument.family;
 
   const outerBg = dark
     ? isTaskbar
@@ -149,11 +277,10 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const textPrimary = dark ? "#f4f4f5" : "#0c111d";
   const textMuted = dark ? "rgba(255, 255, 255, 0.54)" : "rgba(12, 17, 29, 0.52)";
   const trackColor = dark ? "rgba(255, 255, 255, 0.14)" : "rgba(12, 17, 29, 0.13)";
-  const valueSize = ultraCompact
-    ? Math.min(settings.valueFontSize, 11.5)
-    : compact
-      ? Math.min(settings.valueFontSize, 12)
-      : settings.valueFontSize;
+
+  // Always honor the user's exact Label and Value size sliders in every preset
+  const labelSize = settings.labelFontSize;
+  const valueSize = settings.valueFontSize;
 
   const runningGreen = dark ? "#22c55e" : "#16a34a";
   const waitingAmber = dark ? "#eab308" : "#d97706";
@@ -167,7 +294,6 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
 
   const alertHighlight = recentAlert?.kind === "failed" ? "rose" : "none";
 
-  // Meaningful tooltips
   const runTooltip = !snapshot.serverOnline
     ? "T3 Code server is offline"
     : activeThreads.length === 0
@@ -184,45 +310,6 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           .join(", ")}`
       : "No pending approvals or questions";
 
-  const vmStatusColor =
-    remoteOnlineCount === 0
-      ? offlineRed
-      : remoteAttention > 0
-        ? waitingAmber
-        : remoteWorking > 0
-          ? runningGreen
-          : dark
-            ? "rgba(34, 197, 94, 0.78)"
-            : "rgba(22, 163, 74, 0.85)";
-
-  const vmDisplayText =
-    remoteOnlineCount === 0
-      ? "Off"
-      : remoteAttention > 0
-        ? `${remoteAttention} wait`
-        : remoteWorking > 0
-          ? `${remoteWorking} run`
-          : hasSshVms
-            ? remoteOnlineCount > 1
-              ? `${remoteOnlineCount} idle`
-              : "Idle"
-            : remoteOnlineCount > 1
-              ? `${remoteOnlineCount} on`
-              : "On";
-
-  const vmTooltipLines = remoteEnvs.map((e) => {
-    const conn =
-      e.status === "online" || e.status === "reachable"
-        ? "Connected"
-        : e.status === "error"
-          ? `Error${e.lastError ? `: ${e.lastError}` : ""}`
-          : "Offline";
-    if (e.kind === "ssh_vm") {
-      return `${e.label}: ${conn} · ${e.workingCount} running${e.attentionCount > 0 ? `, ${e.attentionCount} waiting` : ""}`;
-    }
-    return `${e.label}: ${conn} (T3 Connect peer — add SSH in Sources to track live VM threads)`;
-  });
-
   const capsuleShadow =
     settings.pillShadow && !isTaskbar
       ? dark
@@ -230,10 +317,17 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         : "0 4px 12px rgba(12, 17, 29, 0.12), 0 1px 3px rgba(12, 17, 29, 0.08)"
       : "none";
 
-  const tickerTextWidth = ultraCompact ? 116 : compact ? 136 : 168;
+  const tickerTextWidth = ultraCompact ? 124 : compact ? 148 : 178;
   const currentIsWaiting =
     currentThread != null &&
     (currentThread.pendingRequestCount > 0 || currentThread.status === "waiting");
+  const currentTitle = currentThread ? getThreadDisplayLabel(currentThread) : "";
+
+  const vmHighlight = vmDots.some((d) => d.severity === "error")
+    ? "rose"
+    : vmDots.some((d) => d.severity === "warning")
+      ? "amber"
+      : "none";
 
   const hudCapsule = (
     <div
@@ -250,6 +344,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         backdropFilter:
           settings.backdropBlur && previewMode ? "blur(16px)" : undefined,
         color: textPrimary,
+        fontFamily: pillFontFamily,
         boxShadow: capsuleShadow,
       }}
     >
@@ -262,7 +357,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           ultraCompact={ultraCompact}
           dark={dark}
           pillOpacity={settings.pillOpacity}
-          labelFontSize={settings.labelFontSize}
+          labelFontSize={labelSize}
+          fontFamily={pillFontFamily}
           highlight={alertHighlight}
           onClick={handlePillClick}
           title={runTooltip}
@@ -272,7 +368,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               runningCount={snapshot.workingCount}
               waitingCount={waitingThreadCount}
               offline={!snapshot.serverOnline}
-              size={ultraCompact ? 12 : compact ? 13 : 14}
+              size={Math.max(12, Math.round(valueSize * 1.08))}
               runningColor={runningGreen}
               waitingColor={waitingAmber}
               trackColor={trackColor}
@@ -283,7 +379,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               runningCount={snapshot.workingCount}
               waitingCount={waitingThreadCount}
               offline={!snapshot.serverOnline}
-              width={ultraCompact ? 16 : compact ? 18 : 24}
+              width={ultraCompact ? 16 : compact ? 20 : 24}
               height={4}
               runningColor={runningGreen}
               waitingColor={waitingAmber}
@@ -305,9 +401,10 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
             />
           )}
           <span
-            className="font-mono-num font-medium leading-none"
+            className="tabular-nums font-semibold leading-none"
             style={{
               fontSize: valueSize,
+              fontFamily: pillFontFamily,
               color: !snapshot.serverOnline
                 ? offlineRed
                 : snapshot.workingCount > 0
@@ -333,7 +430,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           ultraCompact={ultraCompact}
           dark={dark}
           pillOpacity={settings.pillOpacity}
-          labelFontSize={settings.labelFontSize}
+          labelFontSize={labelSize}
+          fontFamily={pillFontFamily}
           highlight={snapshot.attentionCount > 0 ? "amber" : "none"}
           onClick={handlePillClick}
           title={waitTooltip}
@@ -350,9 +448,10 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
             }}
           />
           <span
-            className="font-mono-num font-medium leading-none"
+            className="tabular-nums font-semibold leading-none"
             style={{
               fontSize: valueSize,
+              fontFamily: pillFontFamily,
               color: snapshot.attentionCount > 0 ? waitingText : textMuted,
             }}
           >
@@ -361,7 +460,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         </HudPill>
       )}
 
-      {/* NOW — Smooth 5s Rotating Active Thread Carousel */}
+      {/* NOW — Smooth Rotating Active Thread Carousel + Optional Marquee Scroll */}
       {showNowPill && (
         <HudPill
           label={currentIsWaiting ? "INPUT" : "NOW"}
@@ -370,7 +469,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           ultraCompact={ultraCompact}
           dark={dark}
           pillOpacity={settings.pillOpacity}
-          labelFontSize={settings.labelFontSize}
+          labelFontSize={labelSize}
+          fontFamily={pillFontFamily}
           highlight={currentIsWaiting ? "amber" : "none"}
           onClick={handlePillClick}
           onMouseEnter={() => setTickerPaused(true)}
@@ -379,7 +479,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
             currentThread
               ? `${currentThread.projectTitle} — ${currentThread.title}${
                   activeThreads.length > 1
-                    ? ` (${safeTickerIdx + 1}/${activeThreads.length} active · rotates every 5s, hover to pause)`
+                    ? ` (${safeTickerIdx + 1}/${activeThreads.length} active · hover to pause)`
                     : ""
                 }`
               : "No active threads"
@@ -400,24 +500,20 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                     backgroundColor: currentIsWaiting ? waitingAmber : runningGreen,
                   }}
                 />
-                <span
-                  className="font-body font-medium truncate flex-1 min-w-0"
-                  style={{
-                    fontSize: Math.max(10.5, valueSize - 1),
-                    color: textPrimary,
-                  }}
-                >
-                  {truncateLabel(
-                    getThreadDisplayLabel(currentThread),
-                    ultraCompact ? 15 : compact ? 18 : 22,
-                  )}
-                </span>
+                <ScrollingTitle
+                  text={currentTitle}
+                  enabled={settings.scrollThreadTitle}
+                  fontSize={Math.max(10, valueSize - 1)}
+                  color={textPrimary}
+                  fontFamily={pillFontFamily}
+                />
               </div>
               {activeThreads.length > 1 && (
                 <span
-                  className="font-mono-num shrink-0"
+                  className="tabular-nums shrink-0"
                   style={{
-                    fontSize: Math.max(9.5, valueSize - 2.5),
+                    fontSize: Math.max(9.5, valueSize - 2),
+                    fontFamily: pillFontFamily,
                     color: textMuted,
                   }}
                 >
@@ -425,9 +521,10 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                 </span>
               )}
               <span
-                className="font-mono-num shrink-0"
+                className="tabular-nums shrink-0"
                 style={{
                   fontSize: Math.max(9.5, valueSize - 2),
+                  fontFamily: pillFontFamily,
                   color: currentIsWaiting ? waitingText : textMuted,
                 }}
               >
@@ -436,8 +533,11 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
             </div>
           ) : (
             <span
-              className="font-body"
-              style={{ fontSize: Math.max(11, valueSize - 1), color: textMuted }}
+              style={{
+                fontSize: Math.max(10, valueSize - 1),
+                fontFamily: pillFontFamily,
+                color: textMuted,
+              }}
             >
               Idle
             </span>
@@ -454,7 +554,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           ultraCompact={ultraCompact}
           dark={dark}
           pillOpacity={settings.pillOpacity}
-          labelFontSize={settings.labelFontSize}
+          labelFontSize={labelSize}
+          fontFamily={pillFontFamily}
           onClick={handlePillClick}
           title={`Activity: ${snapshot.eventsPerMinute} agent actions/min (tool calls, edits & turn updates over the last 2.5 min)`}
         >
@@ -472,9 +573,10 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           />
           {!compact && (
             <span
-              className="font-mono-num leading-none"
+              className="tabular-nums leading-none"
               style={{
                 fontSize: Math.max(10, valueSize - 2),
+                fontFamily: pillFontFamily,
                 color: snapshot.eventsPerMinute > 0 ? textPrimary : textMuted,
               }}
             >
@@ -484,7 +586,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         </HudPill>
       )}
 
-      {/* VM — Meaningful Remote Environment Connection & Live Workload */}
+      {/* VM — Clean Dot-Per-VM Indicator (Green=Connected, Teal Pulse=Running, Yellow=Issue, Red=Error) */}
       {showVmPill && (
         <HudPill
           label="VM"
@@ -493,37 +595,25 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           ultraCompact={ultraCompact}
           dark={dark}
           pillOpacity={settings.pillOpacity}
-          labelFontSize={settings.labelFontSize}
-          highlight={
-            remoteAttention > 0
-              ? "amber"
-              : remoteOnlineCount === 0 && hasRemoteError
-                ? "rose"
-                : "none"
-          }
+          labelFontSize={labelSize}
+          fontFamily={pillFontFamily}
+          highlight={vmHighlight}
           onClick={handlePillClick}
-          title={vmTooltipLines.join("\n")}
+          title={vmDots.map((d) => d.label).join("\n")}
         >
-          <span
-            className="h-1.5 w-1.5 rounded-full shrink-0"
-            style={{ backgroundColor: vmStatusColor }}
-          />
-          <span
-            className="font-mono-num font-medium leading-none"
-            style={{
-              fontSize: Math.max(10.5, valueSize - 1),
-              color:
-                remoteOnlineCount === 0
-                  ? offlineRed
-                  : remoteAttention > 0
-                    ? waitingText
-                    : remoteWorking > 0
-                      ? textPrimary
-                      : textMuted,
-            }}
-          >
-            {vmDisplayText}
-          </span>
+          <div className="flex items-center gap-1.5">
+            {vmDots.map((dot, idx) => (
+              <span
+                key={remoteEnvs[idx]?.id ?? idx}
+                title={dot.label}
+                className={cn(
+                  "h-[7px] w-[7px] rounded-full shrink-0",
+                  dot.pulsing && "vm-dot-pulse",
+                )}
+                style={{ backgroundColor: dot.color }}
+              />
+            ))}
+          </div>
         </HudPill>
       )}
     </div>

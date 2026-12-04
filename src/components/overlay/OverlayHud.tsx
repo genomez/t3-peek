@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HudPill } from "./HudPill";
-import { ActivitySparkline, LimitRing, ProgressBar, ProgressRing } from "./MicroGauges";
+import { ActivitySparkline, LimitBar, LimitRing, ProgressBar, ProgressRing } from "./MicroGauges";
 import { ThreadPopover } from "./ThreadPopover";
 import {
   PILL_FONT_STACKS,
@@ -183,6 +183,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const [tickerIndex, setTickerIndex] = useState(0);
   const [tickerPaused, setTickerPaused] = useState(false);
   const [limitWindowIdx, setLimitWindowIdx] = useState<Record<string, number>>({});
+  const [hoveredLimitId, setHoveredLimitId] = useState<string | null>(null);
+  const effectiveGaugeStyle = settings.gaugeStyle === "bar" ? "bar" : "ring";
 
   const activeThreads = useMemo(() => {
     const mainThreads = snapshot.threads.filter((t) => !t.isSubagentThread);
@@ -393,7 +395,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           onClick={handlePillClick}
           title={runTooltip}
         >
-          {settings.gaugeStyle === "ring" && (
+          {effectiveGaugeStyle === "ring" ? (
             <ProgressRing
               runningCount={snapshot.workingCount}
               waitingCount={waitingThreadCount}
@@ -403,8 +405,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               waitingColor={waitingAmber}
               trackColor={trackColor}
             />
-          )}
-          {settings.gaugeStyle === "bar" && (
+          ) : (
             <ProgressBar
               runningCount={snapshot.workingCount}
               waitingCount={waitingThreadCount}
@@ -414,20 +415,6 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               runningColor={runningGreen}
               waitingColor={waitingAmber}
               trackColor={trackColor}
-            />
-          )}
-          {settings.gaugeStyle === "minimal" && (
-            <span
-              className="h-1.5 w-1.5 rounded-full shrink-0"
-              style={{
-                backgroundColor: !snapshot.serverOnline
-                  ? offlineRed
-                  : snapshot.workingCount > 0
-                    ? runningGreen
-                    : waitingThreadCount > 0
-                      ? waitingAmber
-                      : trackColor,
-              }}
             />
           )}
           <span
@@ -589,7 +576,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         </HudPill>
       )}
 
-      {/* LIM — Interactive Circular Provider Limit Rings (click any ring to toggle 5h / 7d) */}
+      {/* LIM — Interactive Provider Limit Rings / Bars (click any to toggle 5h / 7d, hover for %) */}
       {showLimitsPill && (
         <HudPill
           label="LIM"
@@ -601,7 +588,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           labelFontSize={labelSize}
           fontFamily={pillFontFamily}
           highlight={providerLimits.some((p) => p.quotaReached) ? "rose" : "none"}
-          title="Provider limits — click any ring to switch between 5h and 7d windows"
+          title="Provider limits — hover for %, click any provider to switch between 5h and 7d windows"
         >
           <div className="flex items-center gap-2.5 flex-wrap justify-end">
             {providerLimits.slice(0, 4).map((prov) => {
@@ -610,11 +597,14 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               const activeWin = prov.windows[activeIdx];
               if (!activeWin) return null;
               const nextWin = winCount > 1 ? prov.windows[(activeIdx + 1) % winCount] : null;
+              const pctRounded = Math.round(activeWin.usedPercent);
+              const isExhausted = prov.quotaReached || pctRounded >= 100;
+              const isHovered = hoveredLimitId === prov.id;
               const ringColor = getLimitRingColor(prov, activeWin.usedPercent);
               const tip = [
-                `${prov.label} · ${activeWin.label} ${activeWin.isExact ? "limit" : "usage"}`,
+                `${prov.label} · ${activeWin.label} ${activeWin.isExact ? "limit" : "usage"} · ${pctRounded}%${isExhausted ? " (exhausted)" : " used"}`,
                 activeWin.detail,
-                nextWin ? `Click ring to switch to ${nextWin.label}` : "",
+                nextWin ? `Click to switch to ${nextWin.label}` : "",
               ]
                 .filter(Boolean)
                 .join("\n");
@@ -624,22 +614,38 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                   key={prov.id}
                   type="button"
                   onClick={(e) => handleCycleProviderWindow(e, prov.id, winCount)}
+                  onMouseEnter={() => setHoveredLimitId(prov.id)}
+                  onMouseLeave={() =>
+                    setHoveredLimitId((cur) => (cur === prov.id ? null : cur))
+                  }
                   title={tip}
                   className="pressable inline-flex items-center gap-1 rounded-full bg-transparent border-0 p-0 cursor-pointer outline-none"
                 >
-                  <LimitRing
-                    usedPercent={activeWin.usedPercent}
-                    size={Math.max(13, Math.round(valueSize * 1.12))}
-                    strokeColor={ringColor}
-                    trackColor={trackColor}
-                  />
+                  {effectiveGaugeStyle === "ring" ? (
+                    <LimitRing
+                      usedPercent={activeWin.usedPercent}
+                      exhausted={isExhausted}
+                      size={Math.max(13, Math.round(valueSize * 1.12))}
+                      strokeColor={ringColor}
+                      trackColor={trackColor}
+                    />
+                  ) : (
+                    <LimitBar
+                      usedPercent={activeWin.usedPercent}
+                      exhausted={isExhausted}
+                      width={ultraCompact ? 16 : compact ? 18 : 22}
+                      height={5}
+                      fillColor={ringColor}
+                      trackColor={trackColor}
+                    />
+                  )}
                   <span
                     className="tabular-nums font-medium leading-none"
                     style={{
                       fontSize: Math.max(9.5, valueSize - 2),
                       fontFamily: pillFontFamily,
                       color:
-                        prov.quotaReached || activeWin.usedPercent >= 90
+                        isExhausted || activeWin.usedPercent >= 90
                           ? offlineRed
                           : textPrimary,
                     }}
@@ -647,14 +653,19 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                     {prov.shortLabel}
                   </span>
                   <span
-                    className="tabular-nums leading-none"
+                    className="tabular-nums leading-none text-left"
                     style={{
                       fontSize: Math.max(9, valueSize - 3),
                       fontFamily: pillFontFamily,
-                      color: textMuted,
+                      minWidth: isHovered ? "2.4em" : undefined,
+                      color: isHovered
+                        ? isExhausted || activeWin.usedPercent >= 90
+                          ? offlineRed
+                          : textPrimary
+                        : textMuted,
                     }}
                   >
-                    {activeWin.label}
+                    {isHovered ? `${pctRounded}%` : activeWin.label}
                   </span>
                 </button>
               );

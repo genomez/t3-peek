@@ -12,6 +12,13 @@ export type ScreenAnchor =
 export type TaskbarSide = "leftOfTray" | "leftEdge" | "centerRight";
 export type ThemeMode = "dark" | "light";
 export type GaugeStyle = "ring" | "bar" | "minimal";
+export type HudPreset = "essential" | "standard" | "custom";
+
+export interface TaskbarMetrics {
+  availableWidth: number;
+  taskbarHeight: number;
+  detected: boolean;
+}
 
 export interface ThreadSummary {
   threadId: string;
@@ -88,8 +95,11 @@ export interface MonitorSettings {
   monitorIndex: number;
   themeMode: ThemeMode;
   gaugeStyle: GaugeStyle;
+  hudPreset: HudPreset;
   pillOpacity: number;
   backdropBlur: boolean;
+  pillShadow: boolean;
+  taskbarAutoFit: boolean;
   labelFontSize: number;
   valueFontSize: number;
   showWorkingPill: boolean;
@@ -152,13 +162,16 @@ export const DEFAULT_SETTINGS: MonitorSettings = {
   monitorIndex: 0,
   themeMode: "dark",
   gaugeStyle: "ring",
+  hudPreset: "standard",
   pillOpacity: 0.42,
   backdropBlur: true,
+  pillShadow: true,
+  taskbarAutoFit: true,
   labelFontSize: 11,
   valueFontSize: 13,
   showWorkingPill: true,
   showAttentionPill: true,
-  showSubagentsPill: true,
+  showSubagentsPill: false,
   showTickerPill: true,
   showSparklinePill: true,
   showRemoteBadge: true,

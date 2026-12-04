@@ -1,5 +1,5 @@
 use crate::types::{
-    DisplayMonitorInfo, MonitorSettings, PlacementMode, ScreenAnchor, TaskbarSide,
+    DisplayMonitorInfo, MonitorSettings, PlacementMode, ScreenAnchor, TaskbarMetrics, TaskbarSide,
 };
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Position, Size, WebviewWindow};
@@ -81,6 +81,7 @@ pub fn list_monitors(app: &AppHandle) -> Vec<DisplayMonitorInfo> {
 
 pub fn apply_overlay_window_flags(win: &WebviewWindow, settings: &MonitorSettings) {
     let _ = win.set_always_on_top(true);
+    let _ = win.set_shadow(false);
     let _ = win.set_ignore_cursor_events(settings.click_through_locked);
 
     #[cfg(windows)]
@@ -90,6 +91,52 @@ pub fn apply_overlay_window_flags(win: &WebviewWindow, settings: &MonitorSetting
         let _ = win.show();
     } else {
         let _ = win.hide();
+    }
+}
+
+pub fn measure_taskbar_metrics(app: &AppHandle, settings: &MonitorSettings) -> TaskbarMetrics {
+    let (monitors, _) = sorted_monitors(app);
+    let monitor = monitors
+        .get(settings.monitor_index)
+        .or_else(|| monitors.first());
+    let scale = monitor.map(|m| m.scale_factor()).unwrap_or(1.0).max(0.5);
+    let mon_w = monitor.map(|m| m.size().width as f64).unwrap_or(1920.0);
+
+    #[cfg(windows)]
+    if let Some(tb) = detect_windows_taskbar() {
+        let tb_w_phys = (tb.right - tb.left).max(400) as f64;
+        let tb_h_logical = ((tb.bottom - tb.top).max(36) as f64 / scale).round() as u32;
+        let tray_left = tb
+            .tray_left
+            .unwrap_or(tb.right - (220.0 * scale).round() as i32);
+
+        // Estimate safe free pocket without crowding centered Windows 11 app icons or left edge
+        let pocket_phys = match settings.taskbar_side {
+            TaskbarSide::LeftOfTray => {
+                let icons_right = tb.left as f64 + tb_w_phys * 0.64;
+                (tray_left as f64 - icons_right - (settings.taskbar_offset_x as f64 * scale)).max(180.0 * scale)
+            }
+            TaskbarSide::LeftEdge => (tb_w_phys * 0.24).max(180.0 * scale),
+            TaskbarSide::CenterRight => {
+                let mid_right = tb.left as f64 + tb_w_phys * 0.5 + (160.0 * scale);
+                (tray_left as f64 - mid_right).max(180.0 * scale)
+            }
+        };
+
+        let available_logical = (pocket_phys / scale).round().clamp(180.0, 560.0) as u32;
+        return TaskbarMetrics {
+            available_width: available_logical,
+            taskbar_height: tb_h_logical.clamp(36, 72),
+            detected: true,
+        };
+    }
+
+    let logical_w = mon_w / scale;
+    let fallback_avail = (logical_w * 0.22).round().clamp(200.0, 480.0) as u32;
+    TaskbarMetrics {
+        available_width: fallback_avail,
+        taskbar_height: 44,
+        detected: false,
     }
 }
 
@@ -113,8 +160,8 @@ pub fn update_overlay_dimensions(
     popover_open: bool,
 ) {
     let dims = OverlayDimensions {
-        width: width.clamp(120.0, 1400.0),
-        height: height.clamp(32.0, 760.0),
+        width: width.clamp(96.0, 1400.0),
+        height: height.clamp(28.0, 760.0),
         popover_open,
     };
     if let Some(state) = app.try_state::<OverlayLayoutState>() {
@@ -154,7 +201,12 @@ fn apply_overlay_layout_with_dims(
     let m_h = monitor.size().height as i32;
     let w_i = phys_w as i32;
     let h_i = phys_h as i32;
-    let margin = (14.0 * scale).round() as i32;
+    let shadow_pad = if settings.placement_mode == PlacementMode::Floating && settings.pill_shadow {
+        (16.0 * scale).round() as i32
+    } else {
+        (4.0 * scale).round() as i32
+    };
+    let margin = ((14.0 * scale).round() as i32 - shadow_pad).max(0);
 
     let (x, y) = match settings.placement_mode {
         PlacementMode::Taskbar => compute_taskbar_position(
@@ -182,7 +234,7 @@ fn apply_overlay_layout_with_dims(
             let y = match settings.anchor {
                 ScreenAnchor::TopLeft | ScreenAnchor::TopCenter | ScreenAnchor::TopRight => {
                     let top_pad = if cfg!(target_os = "macos") {
-                        (34.0 * scale).round() as i32
+                        ((34.0 * scale).round() as i32 - shadow_pad).max(0)
                     } else {
                         margin
                     };
@@ -192,7 +244,7 @@ fn apply_overlay_layout_with_dims(
                 ScreenAnchor::BottomLeft
                 | ScreenAnchor::BottomCenter
                 | ScreenAnchor::BottomRight => {
-                    let bottom_pad = (58.0 * scale).round() as i32;
+                    let bottom_pad = ((58.0 * scale).round() as i32 - shadow_pad).max(4);
                     m_y + m_h - h_i - bottom_pad
                 }
             };
@@ -324,7 +376,13 @@ fn detect_windows_taskbar() -> Option<WindowsTaskbarRect> {
 
 #[cfg(windows)]
 fn configure_win32_overlay_styles(win: &WebviewWindow, no_activate: bool) {
+    use std::ffi::c_void;
+    use std::mem::size_of;
     use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWA_COLOR_NONE,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
         WS_EX_TOOLWINDOW,
@@ -342,6 +400,29 @@ fn configure_win32_overlay_styles(win: &WebviewWindow, no_activate: bool) {
                 next_style &= !(WS_EX_NOACTIVATE.0 as isize);
             }
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_style);
+
+            // Strip Windows 11 DWM rectangular border, corner rounding, and non-client shadow
+            let ncrp = DWMNCRP_DISABLED.0 as u32;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_NCRENDERING_POLICY,
+                &ncrp as *const u32 as *const c_void,
+                size_of::<u32>() as u32,
+            );
+            let corner = DWMWCP_DONOTROUND.0 as u32;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner as *const u32 as *const c_void,
+                size_of::<u32>() as u32,
+            );
+            let no_border = DWMWA_COLOR_NONE;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &no_border as *const u32 as *const c_void,
+                size_of::<u32>() as u32,
+            );
         }
     }
 }

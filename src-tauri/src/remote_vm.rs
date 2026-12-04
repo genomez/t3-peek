@@ -75,11 +75,39 @@ struct RemoteThreadRaw {
     is_subagent_thread: bool,
 }
 
+/// Resolves the `t3` CLI binary path cleanly even when launched as a macOS GUI `.app` bundle
+/// where login shell paths (`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, etc.) are absent from `$PATH`.
+pub fn resolve_t3_cli() -> String {
+    if cfg!(windows) {
+        return "t3.cmd".to_string();
+    }
+
+    let mut candidates: Vec<std::path::PathBuf> = vec![
+        std::path::PathBuf::from("/opt/homebrew/bin/t3"),
+        std::path::PathBuf::from("/usr/local/bin/t3"),
+    ];
+    if let Some(home) = dirs::home_dir() {
+        candidates.push(home.join(".local/bin/t3"));
+        candidates.push(home.join(".bun/bin/t3"));
+        candidates.push(home.join(".npm-global/bin/t3"));
+        candidates.push(home.join(".volta/bin/t3"));
+        candidates.push(home.join(".fnm/current/bin/t3"));
+    }
+
+    for path in candidates {
+        if path.is_file() {
+            return path.to_string_lossy().to_string();
+        }
+    }
+
+    "t3".to_string()
+}
+
 /// Discovers linked T3 Code environments (such as an OCI Cloud VM linked via T3 Connect)
 /// using the official `t3 environment list --json` CLI when available.
 pub async fn discover_linked_environments() -> Vec<EnvironmentSummary> {
-    let cli_bin = if cfg!(windows) { "t3.cmd" } else { "t3" };
-    let mut cmd = Command::new(cli_bin);
+    let cli_bin = resolve_t3_cli();
+    let mut cmd = Command::new(&cli_bin);
     cmd.args(["environment", "list", "--json"]);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);

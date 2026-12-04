@@ -18,6 +18,7 @@ interface OverlayHudProps {
   snapshot: MonitorSnapshot;
   settings: MonitorSettings;
   taskbarMetrics?: TaskbarMetrics;
+  platform?: string;
   recentAlert?: AlertEvent | null;
   popoverOpen: boolean;
   onPopoverOpenChange: (open: boolean) => void;
@@ -173,6 +174,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   snapshot,
   settings,
   taskbarMetrics,
+  platform = "windows",
   recentAlert,
   popoverOpen,
   onPopoverOpenChange,
@@ -253,11 +255,16 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     !tightTaskbar &&
     !(autoFit && isIdle && !previewMode);
 
+  const isMacDocked = isTaskbar && platform === "macos";
   const expandUpward =
-    isTaskbar ||
-    settings.anchor === "bottomLeft" ||
-    settings.anchor === "bottomCenter" ||
-    settings.anchor === "bottomRight";
+    (isTaskbar && !isMacDocked) ||
+    (!isTaskbar &&
+      (settings.anchor === "bottomLeft" ||
+        settings.anchor === "bottomCenter" ||
+        settings.anchor === "bottomRight"));
+  const alignRight =
+    (isTaskbar && settings.taskbarSide === "leftOfTray") ||
+    (!isTaskbar && settings.anchor.endsWith("Right"));
 
   const remoteEnvs = useMemo(
     () => snapshot.environments.filter((e) => e.kind !== "local"),
@@ -752,7 +759,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     <div
       className={cn(
         "flex flex-col w-fit",
-        expandUpward ? "items-end justify-end" : "items-start justify-start",
+        alignRight ? "items-end" : "items-start",
+        expandUpward ? "justify-end" : "justify-start",
       )}
     >
       {popoverOpen && expandUpward && (

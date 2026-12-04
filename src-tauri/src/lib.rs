@@ -17,6 +17,7 @@ use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
+#[cfg(windows)]
 use types::PlacementMode;
 use window_manager::OverlayLayoutState;
 

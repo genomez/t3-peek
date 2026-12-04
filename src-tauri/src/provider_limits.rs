@@ -264,6 +264,21 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
         });
     }
 
+    // Disambiguate duplicate short labels in stable provider-ID order BEFORE sorting by usage
+    // so e.g. AG1 / AG2 never swap identities when their usage percentages change.
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for item in &results {
+        *counts.entry(item.short_label.clone()).or_insert(0) += 1;
+    }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for item in &mut results {
+        if counts.get(&item.short_label).copied().unwrap_or(0) > 1 {
+            let n = seen.entry(item.short_label.clone()).or_insert(0);
+            *n += 1;
+            item.short_label = format!("{}{}", item.short_label, n);
+        }
+    }
+
     // Stable ordering: exact/probed and highest-usage providers first, then alphabetical by label
     results.sort_by(|a, b| {
         let a_max = a
@@ -284,21 +299,8 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
             .cmp(&a_max)
             .then_with(|| b_exact.cmp(&a_exact))
             .then_with(|| a.label.cmp(&b.label))
+            .then_with(|| a.id.cmp(&b.id))
     });
-
-    // Disambiguate duplicate short labels cleanly (e.g., two Antigravity instances -> AG1, AG2)
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for item in &results {
-        *counts.entry(item.short_label.clone()).or_insert(0) += 1;
-    }
-    let mut seen: HashMap<String, usize> = HashMap::new();
-    for item in &mut results {
-        if counts.get(&item.short_label).copied().unwrap_or(0) > 1 {
-            let n = seen.entry(item.short_label.clone()).or_insert(0);
-            *n += 1;
-            item.short_label = format!("{}{}", item.short_label, n);
-        }
-    }
 
     results
 }

@@ -58,7 +58,7 @@ jobs:
           tagName: v__VERSION__
           releaseName: "T3 Peek v__VERSION__"
           releaseBody: "T3 Peek — minimal desktop HUD and taskbar companion for T3 Code. Installers for Windows (NSIS/MSI) and macOS (Apple Silicon & Intel DMG)."
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
           args: ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'

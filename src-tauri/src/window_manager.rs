@@ -375,6 +375,31 @@ fn detect_windows_taskbar() -> Option<WindowsTaskbarRect> {
 }
 
 #[cfg(windows)]
+const OVERLAY_SUBCLASS_ID: usize = 0x5433_504B;
+
+#[cfg(windows)]
+unsafe extern "system" fn overlay_borderless_subclass_proc(
+    hwnd: windows::Win32::Foundation::HWND,
+    msg: u32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+    _uid_subclass: usize,
+    _dw_ref_data: usize,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::Foundation::LRESULT;
+    use windows::Win32::UI::Shell::DefSubclassProc;
+    use windows::Win32::UI::WindowsAndMessaging::{WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCPAINT};
+
+    match msg {
+        WM_NCCALCSIZE => LRESULT(0),
+        WM_NCPAINT => LRESULT(0),
+        // Returning 1 without DefWindowProc prevents Windows from painting a white caption bar on Alt+Tab
+        WM_NCACTIVATE => LRESULT(1),
+        _ => DefSubclassProc(hwnd, msg, wparam, lparam),
+    }
+}
+
+#[cfg(windows)]
 fn configure_win32_overlay_styles(win: &WebviewWindow, no_activate: bool) {
     use std::ffi::c_void;
     use std::mem::size_of;
@@ -383,17 +408,26 @@ fn configure_win32_overlay_styles(win: &WebviewWindow, no_activate: bool) {
         DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     };
+    use windows::Win32::UI::Shell::SetWindowSubclass;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE,
         SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_BORDER,
-        WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
-        WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+        WS_CAPTION, WS_CLIPSIBLINGS, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
     };
 
     if let Ok(raw_hwnd) = win.hwnd() {
         let hwnd = HWND(raw_hwnd.0);
         unsafe {
-            // Strip any caption/border/frame bits so Windows NEVER paints a Classic titlebar on Alt+Tab
+            // Install idempotent subclass to swallow WM_NCACTIVATE / WM_NCPAINT / WM_NCCALCSIZE
+            let _ = SetWindowSubclass(
+                hwnd,
+                Some(overlay_borderless_subclass_proc),
+                OVERLAY_SUBCLASS_ID,
+                0,
+            );
+
+            // Strip any caption/border/frame bits so Windows has zero non-client area
             let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
             let frame_bits = (WS_CAPTION.0
                 | WS_THICKFRAME.0
@@ -401,7 +435,7 @@ fn configure_win32_overlay_styles(win: &WebviewWindow, no_activate: bool) {
                 | WS_SYSMENU.0
                 | WS_MINIMIZEBOX.0
                 | WS_MAXIMIZEBOX.0) as isize;
-            let next_win_style = (style & !frame_bits) | (WS_POPUP.0 as isize);
+            let next_win_style = (style & !frame_bits) | ((WS_POPUP.0 | WS_CLIPSIBLINGS.0) as isize);
             if next_win_style != style {
                 SetWindowLongPtrW(hwnd, GWL_STYLE, next_win_style);
             }
@@ -416,7 +450,6 @@ fn configure_win32_overlay_styles(win: &WebviewWindow, no_activate: bool) {
             }
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_style);
 
-            // Commit style changes without activating; never disable DWM NC policy (which triggers Win7 GDI fallback)
             let _ = SetWindowPos(
                 hwnd,
                 HWND::default(),

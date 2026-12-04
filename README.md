@@ -1,59 +1,87 @@
 <p align="center">
-  <img src="assets/logo.png" width="72" alt="T3 Peek" />
+  <img src="assets/logo.png" width="76" alt="T3 Peek" />
 </p>
 
 <h1 align="center">T3 Peek</h1>
 
 <p align="center">
-  A lightweight desktop HUD and taskbar bar for <a href="https://t3.codes">T3 Code</a>.<br />
-  See running threads, pending approvals, live tool cadence, and remote VMs from any window.
+  An always-on-top desktop HUD and Windows taskbar bar for <a href="https://t3.codes">T3 Code</a>.<br />
+  Keep an eye on running agents, pending approvals, provider limits, and cloud VMs without switching windows.
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/hero-banner.png" width="100%" alt="T3 Peek floating HUD and thread drawer on desktop wallpaper" />
+  <a href="https://github.com/saim-x/t3-monitor/releases/latest"><strong>Download Latest Release</strong></a>
+  &nbsp;·&nbsp;
+  Windows 10/11 &amp; macOS 12+
+  &nbsp;·&nbsp;
+  4.8 MB installer
 </p>
 
-## What it shows
+<p align="center">
+  <img src="docs/screenshots/hero-banner.png" width="100%" alt="T3 Peek floating HUD and thread drawer" />
+</p>
 
-T3 Peek reads T3 Code's local `statev2.sqlite` in read-only WAL mode (`SQLITE_OPEN_READ_ONLY`) and optionally polls remote cloud VMs over read-only SSH.
+## Download & Install
 
-- **RUN**: Active thread count with a per-thread segmented ring or bar. Each segment is one active thread (green = running, amber = waiting on you).
-- **NOW**: Active thread title and elapsed time. Cycles through all running threads every 5 seconds (hover to pause), with optional horizontal scrolling for long titles.
-- **LIM**: Circular usage and quota rings for each provider configured in T3 Code (Antigravity, Claude, Codex, and custom instances). Click any ring to toggle between its rolling windows (`5h`, `7d`, or provider-specific windows).
-- **ACT**: Rolling 2.5-minute waveform of tool calls, file edits, and turn items, paired with actions per minute (`/m`).
-- **VM**: One dot per connected cloud VM or T3 Connect peer. Green = connected, pulsing teal = running a thread, yellow = connection issue or waiting, red = error.
-- **WAIT** *(optional, off by default)*: Dedicated pending-approval counter you can turn on in Display settings. When hidden, waiting threads still show amber in `RUN` and `NOW`.
+Grab the installer for your system from [**GitHub Releases**](https://github.com/saim-x/t3-monitor/releases/latest):
 
-Click any pill to open the thread drawer and jump straight into that thread in T3 Code.
+| Platform | Download | Size |
+| --- | --- | --- |
+| **Windows (x64)** | `T3.Peek_*_x64-setup.exe` *(recommended)* or `.msi` | **4.8 MB** |
+| **macOS (Apple Silicon)** | `T3.Peek_*_aarch64.dmg` | **5.8 MB** |
+| **macOS (Intel)** | `T3.Peek_*_x64.dmg` | **6.1 MB** |
+
+Launch **T3 Peek** and it automatically detects your local [T3 Code](https://t3.codes) installation — no setup required.
+
+- **Windows SmartScreen:** Because T3 Peek is an independent open-source app without a paid EV certificate, Windows may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway**.
+- **macOS Gatekeeper:** If macOS blocks the app on first open, right-click **T3 Peek.app → Open** (or run `xattr -cr "/Applications/T3 Peek.app"`).
+- **Auto-updates:** T3 Peek checks for new releases automatically on launch and updates in one click.
+
+## What's on the pill
+
+Click any part of the HUD to open the **Threads** drawer and jump straight to any thread in T3 Code.
+
+- **RUN** — Active thread count with a segmented ring or bar (one segment per active thread: green = running, amber = waiting on you).
+- **NOW** — Current thread title and elapsed time. Smoothly rotates across all running threads every 5 seconds (hover to pause), with optional horizontal title scrolling.
+- **LIM** — Live quota rings for every provider configured in T3 Code (Antigravity, Claude, Codex, and custom instances). Click any ring to switch between its rolling windows (`5h` / `7d`).
+- **ACT** — Live 2.5-minute activity waveform and actions per minute (`/m`).
+- **VM** — One status dot per connected cloud VM or linked T3 machine: green = connected, pulsing teal = running a thread, yellow = issue or waiting, red = offline/error.
+- **WAIT** *(optional)* — Off by default to keep the pill uncluttered; enable it in **Display** settings if you want a dedicated approval counter.
 
 <p align="center">
   <img src="docs/screenshots/hud-modes-gallery.png" width="100%" alt="T3 Peek Dark floating, Light floating, and Essential compact modes" />
 </p>
 
-## Built for desktop and taskbar
+## Made to stay out of your way
 
-- **Windows taskbar dock**: Auto-fits to available space beside your system tray and shrinks to a slim resting pill when idle.
-- **Essential and Standard presets**: Pick a compact taskbar bar or the full desktop HUD, then override any module.
-- **5 bundled fonts**: Instrument Sans, DM Sans, Plus Jakarta Sans, Inter, and SF Pro shipped offline with adjustable label and value sizes.
-- **Dark and Light themes**: Adjustable opacity, toggleable pill-shaped drop shadow, and click-through lock.
-- **Automatic updates**: Checks GitHub Releases in the background and installs new versions in one click.
+- **Windows taskbar dock** — Sits cleanly beside your system tray, auto-fits to available space, and shrinks when idle.
+- **Essential & Standard presets** — Pick a minimal bar (`RUN`, `NOW`, `VM`) or the full HUD, then toggle individual modules on or off.
+- **Dark & Light themes** — Adjustable opacity, ring or bar gauges, toggleable pill shadow, vertical or horizontal layout, and click-through lock.
+- **Clean typography** — Choose from bundled fonts with adjustable label and value sizes.
+- **Quiet notifications** — Optional desktop banners and subtle chimes when a thread finishes, fails, or needs approval.
+- **Private & read-only** — Reads your local T3 Code data in read-only mode. Zero telemetry, zero accounts, zero cloud sync.
 
 <p align="center">
-  <img src="docs/screenshots/settings-showcase.png" width="100%" alt="T3 Peek Display and Appearance settings" />
+  <img src="docs/screenshots/settings-showcase.png" width="100%" alt="T3 Peek Settings window" />
 </p>
 
-## Shortcuts
+## Lightweight footprint
+
+Built with Rust and Tauri v2 using your operating system's built-in webview (no bundled Electron or Chromium browser):
+
+- **Installer size:** 4.8 MB (Windows) / 5.8 MB (macOS Apple Silicon)
+- **Installed executable:** 9.5 MB (`t3-monitor.exe`)
+- **Memory usage:** ~16 MB for the native Rust process *(plus the OS's shared WebView2 / WebKit runtime)*
+
+## Keyboard shortcuts
 
 | Action | Windows | macOS |
 | --- | --- | --- |
 | Show or hide HUD | `Ctrl + Shift + M` | `Cmd + Shift + M` |
 | Toggle click-through lock | `Ctrl + Shift + L` | `Cmd + Shift + L` |
 
-## Install
-
-Download the latest Windows (`.exe` / `.msi`) or macOS (`.dmg`) installer from [GitHub Releases](https://github.com/saim-x/t3-monitor/releases).
-
-## Build from source
+<details>
+<summary><strong>Building from source</strong></summary>
 
 Requires Node.js 22+, pnpm 10+, and Rust (stable).
 
@@ -62,7 +90,7 @@ pnpm install
 pnpm tauri:dev
 ```
 
-Run checks and build release installers:
+Run checks and build installers:
 
 ```bash
 pnpm lint
@@ -72,14 +100,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
 pnpm tauri:build
 ```
 
-### Signed auto-updates
-
-Tagging a release (`git tag v0.1.0 && git push origin v0.1.0`) runs [`.github/workflows/release.yml`](.github/workflows/release.yml) to build Windows and macOS installers plus `latest.json`.
-
-1. Generate a signing key: `pnpm tauri signer generate -w ~/.tauri/t3-peek.key`
-2. Add `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to GitHub repository secrets.
-3. Put the public key in `plugins.updater.pubkey` inside [`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json).
+</details>
 
 ## License
 
-MIT. Inspired by the pill HUD design of [Cleanmeter](https://github.com/SupaStellar/Cleanmeter).
+[MIT](LICENSE). Inspired by the pill HUD design of [Cleanmeter](https://github.com/SupaStellar/Cleanmeter).

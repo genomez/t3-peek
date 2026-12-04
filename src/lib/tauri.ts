@@ -9,6 +9,7 @@ import {
   type MonitorSnapshot,
   type RemoteTestResult,
   type RemoteVmConfig,
+  type TaskbarMetrics,
 } from "./types";
 
 export function isTauriRuntime(): boolean {
@@ -185,6 +186,17 @@ export async function fetchMonitors(): Promise<DisplayMonitorInfo[]> {
     ];
   }
   return invoke<DisplayMonitorInfo[]>("get_monitors");
+}
+
+export async function fetchTaskbarMetrics(): Promise<TaskbarMetrics> {
+  if (!isTauriRuntime()) {
+    return {
+      availableWidth: 300,
+      taskbarHeight: 44,
+      detected: true,
+    };
+  }
+  return invoke<TaskbarMetrics>("get_taskbar_metrics");
 }
 
 export async function syncOverlayDimensions(

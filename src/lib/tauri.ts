@@ -352,7 +352,7 @@ export async function setAutoStartIpc(enabled: boolean): Promise<boolean> {
 }
 
 export async function getAppVersionIpc(): Promise<string> {
-  if (!isTauriRuntime()) return "0.1.0";
+  if (!isTauriRuntime()) return "0.1.1";
   return invoke<string>("get_app_version");
 }
 

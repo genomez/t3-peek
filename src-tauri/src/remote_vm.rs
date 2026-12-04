@@ -1,7 +1,8 @@
 use crate::types::{EnvironmentSummary, RemoteTestResult, RemoteVmConfig, ThreadSummary};
 use chrono::Utc;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::time::{Duration, Instant};
 use tokio::process::Command;
 
@@ -371,3 +372,182 @@ working = sum(1 for t in threads if not t["isSubagentThread"] and t["status"] ==
 attn = sum(t["pendingRequestCount"] for t in threads)
 print(json.dumps({"serverOnline": server_online, "workingCount": working, "attentionCount": attn, "subagentActiveCount": sub_total, "workflowActiveCount": wf_total, "threads": threads}))
 "#;
+
+/// Scans ~/.ssh/config for non-wildcard host aliases and matches each unique host's
+/// remote `~/.t3/userdata/environment-id` against T3 Code's linked peer environment IDs.
+pub async fn discover_peer_ssh_bindings(peer_ids: &[String]) -> HashMap<String, String> {
+    let mut bindings = HashMap::new();
+    if peer_ids.is_empty() {
+        return bindings;
+    }
+    let wanted: HashSet<&str> = peer_ids.iter().map(String::as_str).collect();
+
+    let Some(ssh_cfg_path) = dirs::home_dir().map(|h| h.join(".ssh").join("config")) else {
+        return bindings;
+    };
+    let Ok(raw) = fs::read_to_string(&ssh_cfg_path) else {
+        return bindings;
+    };
+
+    let aliases = parse_ssh_config_aliases(&raw);
+    for alias in aliases.into_iter().take(8) {
+        if bindings.len() >= wanted.len() {
+            break;
+        }
+        if let Some(env_id) = probe_ssh_environment_id(&alias).await {
+            if wanted.contains(env_id.as_str()) {
+                bindings.insert(env_id, alias);
+            }
+        }
+    }
+    bindings
+}
+
+/// Polls a linked T3 Code peer environment using its auto-discovered SSH host alias.
+pub async fn poll_linked_peer_via_ssh(
+    peer_id: &str,
+    peer_label: &str,
+    ssh_alias: &str,
+) -> CachedRemoteResult {
+    let cfg = RemoteVmConfig {
+        id: peer_id.to_string(),
+        label: peer_label.to_string(),
+        ssh_target: ssh_alias.to_string(),
+        ssh_port: 22,
+        ssh_key_path: None,
+        remote_t3_data_dir: "~/.t3/userdata".to_string(),
+        enabled: true,
+        poll_interval_sec: 5,
+    };
+    let mut res = poll_remote_vm(&cfg).await;
+    res.env_summary.kind = "linked_peer".to_string();
+    res
+}
+
+async fn probe_ssh_environment_id(alias: &str) -> Option<String> {
+    if alias.trim().is_empty() || alias.starts_with('-') {
+        return None;
+    }
+    let mut cmd = Command::new("ssh");
+    cmd.args([
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=3",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        alias,
+        "cat ~/.t3/userdata/environment-id 2>/dev/null",
+    ]);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let output = tokio::time::timeout(Duration::from_secs(5), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if id.is_empty() {
+        None
+    } else {
+        Some(id)
+    }
+}
+
+/// Parses `~/.ssh/config` into unique, deduplicated non-wildcard host aliases (preferring shorter
+/// base aliases when multiple entries share the same `HostName`, e.g. `t3-oci` over `t3-oci-gui`).
+fn parse_ssh_config_aliases(raw: &str) -> Vec<String> {
+    let mut entries: Vec<(String, Option<String>)> = Vec::new();
+    let mut current_aliases: Vec<String> = Vec::new();
+    let mut current_hostname: Option<String> = None;
+
+    let flush = |aliases: &mut Vec<String>,
+                 hostname: &mut Option<String>,
+                 out: &mut Vec<(String, Option<String>)>| {
+        for a in aliases.drain(..) {
+            out.push((a, hostname.clone()));
+        }
+        *hostname = None;
+    };
+
+    for line in raw.lines() {
+        let trimmed = line.split('#').next().unwrap_or("").trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let Some(key) = parts.next() else { continue };
+        if key.eq_ignore_ascii_case("host") {
+            flush(&mut current_aliases, &mut current_hostname, &mut entries);
+            for tok in parts {
+                if !tok.contains('*') && !tok.contains('?') && !tok.starts_with('!') {
+                    current_aliases.push(tok.to_string());
+                }
+            }
+        } else if key.eq_ignore_ascii_case("hostname") {
+            if let Some(hn) = parts.next() {
+                current_hostname = Some(hn.to_ascii_lowercase());
+            }
+        }
+    }
+    flush(&mut current_aliases, &mut current_hostname, &mut entries);
+
+    // Prioritize shorter / t3-like aliases and deduplicate by HostName
+    entries.sort_by_key(|(alias, _)| {
+        let lower = alias.to_ascii_lowercase();
+        let priority = if lower.contains("t3") || lower.contains("oci") || lower.contains("cloud") {
+            0
+        } else {
+            1
+        };
+        (priority, alias.len(), lower)
+    });
+
+    let mut seen_hostnames: HashSet<String> = HashSet::new();
+    let mut seen_aliases: HashSet<String> = HashSet::new();
+    let mut result = Vec::new();
+
+    for (alias, hn_opt) in entries {
+        if !seen_aliases.insert(alias.to_ascii_lowercase()) {
+            continue;
+        }
+        if let Some(hn) = hn_opt {
+            if !seen_hostnames.insert(hn) {
+                continue;
+            }
+        }
+        result.push(alias);
+    }
+
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deduplicates_ssh_config_aliases_by_hostname_and_prioritizes_base_t3_alias() {
+        let cfg = r#"
+# Example config
+Host *
+    ServerAliveInterval 60
+
+Host t3-oci-gui
+    HostName 168.110.221.124
+    User ubuntu
+
+Host t3-oci
+    HostName 168.110.221.124
+    User ubuntu
+
+Host devbox
+    HostName 10.0.0.5
+"#;
+        let aliases = parse_ssh_config_aliases(cfg);
+        assert_eq!(aliases, vec!["t3-oci".to_string(), "devbox".to_string()]);
+    }
+}

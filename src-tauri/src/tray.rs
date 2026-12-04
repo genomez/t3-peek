@@ -81,17 +81,17 @@ pub fn update_tray_status(app: &AppHandle, snapshot: &MonitorSnapshot) {
         "T3 Hearth — T3 Code Offline".to_string()
     } else if snapshot.attention_count > 0 {
         format!(
-            "T3 Hearth — {} working · {} waiting for you · {} subagents",
-            snapshot.working_count, snapshot.attention_count, snapshot.subagent_active_count
+            "T3 Hearth — {} running · {} waiting for you",
+            snapshot.working_count, snapshot.attention_count
         )
     } else if snapshot.working_count > 0 {
         format!(
-            "T3 Hearth — {} working · {} subagents",
-            snapshot.working_count, snapshot.subagent_active_count
+            "T3 Hearth — {} running · {}/min actions",
+            snapshot.working_count, snapshot.events_per_minute
         )
     } else {
         format!(
-            "T3 Hearth — Quiet ({} finished today)",
+            "T3 Hearth — Idle ({} finished today)",
             snapshot.completed_today_count
         )
     };

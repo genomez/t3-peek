@@ -99,14 +99,11 @@ export const EnvironmentsTab: React.FC = () => {
           </span>
         }
       >
-        <div className="px-5 py-3.5 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[13.5px] font-medium text-[#f4f4f5]">Database path</div>
-            <div className="font-mono-num text-[11.5px] text-[#71717a] mt-1 truncate">
-              {snapshot.dataDir || "~/.t3/userdata"}
-            </div>
+        <div className="px-5 py-3.5">
+          <div className="text-[13.5px] font-medium text-[#f4f4f5]">Database path</div>
+          <div className="font-mono-num text-[11.5px] text-[#71717a] mt-1 truncate">
+            {snapshot.dataDir || "~/.t3/userdata"}
           </div>
-          <span className="text-[11px] text-[#71717a] shrink-0">Read-only WAL</span>
         </div>
 
         <div className="px-5 py-3.5 flex items-center gap-2.5">
@@ -129,14 +126,7 @@ export const EnvironmentsTab: React.FC = () => {
 
       {/* Configured T3 Code Providers & Rolling Limits */}
       {snapshot.providerLimits && snapshot.providerLimits.length > 0 && (
-        <SettingsGroup
-          title="Configured providers"
-          action={
-            <span className="text-[11.5px] text-[#71717a]">
-              Click HUD rings to toggle 5h / 7d
-            </span>
-          }
-        >
+        <SettingsGroup title="Configured providers">
           {snapshot.providerLimits.map((prov) => (
             <div
               key={prov.id}
@@ -217,7 +207,6 @@ export const EnvironmentsTab: React.FC = () => {
       >
         <SettingRow
           label="Track linked peers"
-          hint="Reads linked machines such as OCI connectors"
           control={
             <ToggleSwitch
               checked={settings.includeLinkedEnvironments}
@@ -258,9 +247,7 @@ export const EnvironmentsTab: React.FC = () => {
             </div>
           ))
         ) : (
-          <div className="px-4 py-3 text-[12px] text-[#71717a]">
-            No linked peers discovered yet
-          </div>
+          <div className="px-5 py-3 text-[12px] text-[#71717a]">None linked</div>
         )}
       </SettingsGroup>
 
@@ -369,9 +356,7 @@ export const EnvironmentsTab: React.FC = () => {
         )}
 
         {settings.remoteVms.length === 0 && !showAddForm ? (
-          <div className="px-4 py-3.5 text-[12.5px] text-[#71717a]">
-            Poll remote T3 Code threads over SSH from Oracle Cloud (OCI) or any Linux host.
-          </div>
+          <div className="px-5 py-3.5 text-[12.5px] text-[#71717a]">No SSH hosts configured</div>
         ) : (
           settings.remoteVms.map((vm) => {
             const liveEnv = snapshot.environments.find((e) => e.id === vm.id);

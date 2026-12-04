@@ -246,3 +246,59 @@ export const ActivitySparkline: React.FC<ActivitySparklineProps> = ({
     </svg>
   );
 };
+
+interface LimitRingProps {
+  usedPercent: number;
+  size?: number;
+  strokeColor: string;
+  trackColor: string;
+}
+
+export const LimitRing: React.FC<LimitRingProps> = ({
+  usedPercent,
+  size = 15,
+  strokeColor,
+  trackColor,
+}) => {
+  const pct = Math.max(0, Math.min(100, usedPercent));
+  const visualRatio = pct > 0 ? Math.max(0.06, pct / 100) : 0;
+  const strokeWidth = Math.max(1.9, size * 0.145);
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - visualRatio);
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      className="shrink-0 -rotate-90"
+      aria-hidden="true"
+    >
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        fill="none"
+        stroke={trackColor}
+        strokeWidth={strokeWidth}
+      />
+      {visualRatio > 0 && (
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          style={{
+            transition: "stroke-dashoffset 220ms var(--ease-out), stroke 180ms ease",
+          }}
+        />
+      )}
+    </svg>
+  );
+};

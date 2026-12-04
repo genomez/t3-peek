@@ -1,5 +1,6 @@
 mod commands;
 mod notifications;
+mod provider_limits;
 mod remote_vm;
 mod settings;
 mod t3_sqlite;
@@ -131,6 +132,8 @@ async fn telemetry_loop(app: tauri::AppHandle) {
     let mut remote_cache = RemoteVmCache::default();
     let mut last_linked_probe: Option<Instant> = None;
     let mut cached_linked_envs = Vec::new();
+    let mut last_limits_probe: Option<Instant> = None;
+    let mut cached_provider_limits = Vec::new();
 
     loop {
         let settings = app
@@ -144,6 +147,21 @@ async fn telemetry_loop(app: tauri::AppHandle) {
         })
         .await
         .unwrap_or_default();
+
+        // Refresh configured T3 Code provider limits / rolling usage windows every 15s
+        let should_refresh_limits = last_limits_probe
+            .map(|t| t.elapsed() >= Duration::from_secs(15))
+            .unwrap_or(true);
+        if should_refresh_limits {
+            last_limits_probe = Some(Instant::now());
+            let dir_for_limits = std::path::PathBuf::from(snapshot.data_dir.clone());
+            cached_provider_limits = tokio::task::spawn_blocking(move || {
+                provider_limits::read_provider_limits(&dir_for_limits)
+            })
+            .await
+            .unwrap_or_default();
+        }
+        snapshot.provider_limits = cached_provider_limits.clone();
 
         // Periodically refresh linked T3 peer reachability (every 20s)
         if settings.include_linked_environments {

@@ -79,6 +79,25 @@ export interface EnvironmentSummary {
   lastError: string | null;
 }
 
+export interface ProviderLimitWindow {
+  id: string;
+  label: string;
+  usedPercent: number;
+  resetsAt: string | null;
+  isExact: boolean;
+  detail: string;
+}
+
+export interface ProviderLimitSummary {
+  id: string;
+  driver: string;
+  label: string;
+  shortLabel: string;
+  accentColor: string;
+  quotaReached: boolean;
+  windows: ProviderLimitWindow[];
+}
+
 export interface MonitorSnapshot {
   generatedAt: string;
   serverOnline: boolean;
@@ -93,6 +112,7 @@ export interface MonitorSnapshot {
   failedRecentCount: number;
   threads: ThreadSummary[];
   environments: EnvironmentSummary[];
+  providerLimits: ProviderLimitSummary[];
   activitySeries: number[];
   eventsPerMinute: number;
 }
@@ -135,6 +155,7 @@ export interface MonitorSettings {
   showTickerPill: boolean;
   showSparklinePill: boolean;
   showRemoteBadge: boolean;
+  showProviderLimits: boolean;
   pollingIntervalMs: number;
   t3DataDirOverride: string | null;
   includeLinkedEnvironments: boolean;
@@ -200,11 +221,12 @@ export const DEFAULT_SETTINGS: MonitorSettings = {
   labelFontSize: 11,
   valueFontSize: 13,
   showWorkingPill: true,
-  showAttentionPill: true,
+  showAttentionPill: false,
   showSubagentsPill: false,
   showTickerPill: true,
   showSparklinePill: true,
   showRemoteBadge: true,
+  showProviderLimits: true,
   pollingIntervalMs: 1000,
   t3DataDirOverride: null,
   includeLinkedEnvironments: true,

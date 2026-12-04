@@ -1,5 +1,5 @@
 use crate::types::{EnvironmentSummary, MonitorSnapshot, ThreadSummary};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, Local, TimeZone, Utc};
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -192,11 +192,18 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
     let mut latest_run_by_thread: HashMap<String, RunInfo> = HashMap::new();
     let mut completed_today_count = 0usize;
     let mut failed_recent_count = 0usize;
-    let day_start = now
+    let local_midnight = Local::now()
         .date_naive()
         .and_hms_opt(0, 0, 0)
-        .map(|dt| DateTime::<Utc>::from_naive_utc_and_offset(dt, Utc).to_rfc3339())
-        .unwrap_or_default();
+        .and_then(|naive| Local.from_local_datetime(&naive).earliest())
+        .map(|dt| dt.with_timezone(&Utc).to_rfc3339())
+        .unwrap_or_else(|| {
+            now.date_naive()
+                .and_hms_opt(0, 0, 0)
+                .map(|dt| DateTime::<Utc>::from_naive_utc_and_offset(dt, Utc).to_rfc3339())
+                .unwrap_or_default()
+        });
+    let day_start = local_midnight;
     let recent_cutoff = (now - Duration::hours(24)).to_rfc3339();
 
     if table_exists(conn, "orchestration_v2_projection_runs") {
@@ -254,28 +261,45 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
         }
     }
 
-    // Threads joined with projects
+    // Threads joined with projects (always prioritize active/waiting runs so they can never be truncated by LIMIT)
     let mut threads: Vec<ThreadSummary> = Vec::new();
     if table_exists(conn, "orchestration_v2_projection_threads") {
         let has_projects = table_exists(conn, "projection_projects");
-        let sql = if has_projects {
-            "SELECT t.thread_id, t.project_id, COALESCE(p.title, 'Workspace'), p.workspace_root,
-                    t.title, t.default_provider, t.updated_at, t.payload_json
-             FROM orchestration_v2_projection_threads t
-             LEFT JOIN projection_projects p ON p.project_id = t.project_id
-             WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
-             ORDER BY t.updated_at DESC
-             LIMIT 40"
+        let has_runs = table_exists(conn, "orchestration_v2_projection_runs");
+        let active_order = if has_runs {
+            "CASE WHEN EXISTS (
+               SELECT 1 FROM orchestration_v2_projection_runs r
+               WHERE r.thread_id = t.thread_id
+                 AND r.status IN ('running', 'starting', 'preparing', 'queued', 'waiting')
+                 AND r.ordinal = (SELECT MAX(r2.ordinal) FROM orchestration_v2_projection_runs r2 WHERE r2.thread_id = t.thread_id)
+             ) THEN 0 ELSE 1 END, "
         } else {
-            "SELECT t.thread_id, t.project_id, 'Workspace', NULL,
-                    t.title, t.default_provider, t.updated_at, t.payload_json
-             FROM orchestration_v2_projection_threads t
-             WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
-             ORDER BY t.updated_at DESC
-             LIMIT 40"
+            ""
+        };
+        let sql = if has_projects {
+            format!(
+                "SELECT t.thread_id, t.project_id, COALESCE(p.title, 'Workspace'), p.workspace_root,
+                        t.title, t.default_provider, t.updated_at, t.payload_json
+                 FROM orchestration_v2_projection_threads t
+                 LEFT JOIN projection_projects p ON p.project_id = t.project_id
+                 WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
+                   AND t.thread_id NOT LIKE 'thread:subagent:%'
+                 ORDER BY {active_order}t.updated_at DESC
+                 LIMIT 40"
+            )
+        } else {
+            format!(
+                "SELECT t.thread_id, t.project_id, 'Workspace', NULL,
+                        t.title, t.default_provider, t.updated_at, t.payload_json
+                 FROM orchestration_v2_projection_threads t
+                 WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
+                   AND t.thread_id NOT LIKE 'thread:subagent:%'
+                 ORDER BY {active_order}t.updated_at DESC
+                 LIMIT 40"
+            )
         };
 
-        if let Ok(mut stmt) = conn.prepare(sql) {
+        if let Ok(mut stmt) = conn.prepare(&sql) {
             if let Ok(rows) = stmt.query_map([], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -381,11 +405,17 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
     }];
 
     if table_exists(conn, "peer_environment_links") {
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT environment_id, label, urls_json, last_reached_at, last_error
+        let has_expires_at = column_exists(conn, "peer_environment_links", "expires_at");
+        let peer_sql = if has_expires_at {
+            "SELECT environment_id, label, urls_json, last_reached_at, last_error, expires_at
              FROM peer_environment_links
-             ORDER BY linked_at DESC",
-        ) {
+             ORDER BY linked_at DESC"
+        } else {
+            "SELECT environment_id, label, urls_json, last_reached_at, last_error, NULL
+             FROM peer_environment_links
+             ORDER BY linked_at DESC"
+        };
+        if let Ok(mut stmt) = conn.prepare(peer_sql) {
             if let Ok(rows) = stmt.query_map([], |row| {
                 let urls_raw: Option<String> = row.get(2)?;
                 let first_url = urls_raw
@@ -393,8 +423,16 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
                     .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
                     .and_then(|mut v| if v.is_empty() { None } else { Some(v.remove(0)) });
                 let last_error: Option<String> = row.get(4)?;
+                let expires_at: Option<String> = row.get(5)?;
+                let is_expired = expires_at
+                    .as_deref()
+                    .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                    .map(|dt| dt.with_timezone(&Utc) <= now)
+                    .unwrap_or(false);
                 let status = if last_error.is_some() {
                     "error"
+                } else if is_expired {
+                    "offline"
                 } else {
                     "reachable"
                 };
@@ -408,7 +446,11 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
                     working_count: 0,
                     attention_count: 0,
                     last_updated_at: row.get(3)?,
-                    last_error,
+                    last_error: if is_expired && last_error.is_none() {
+                        Some("Peer link expired".to_string())
+                    } else {
+                        last_error
+                    },
                 })
             }) {
                 for env in rows.flatten() {
@@ -517,6 +559,17 @@ fn table_exists(conn: &Connection, table: &str) -> bool {
     .is_ok()
 }
 
+fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
+    let sql = format!("PRAGMA table_info({table})");
+    let Ok(mut stmt) = conn.prepare(&sql) else {
+        return false;
+    };
+    let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(1)) else {
+        return false;
+    };
+    rows.flatten().any(|name| name == column)
+}
+
 fn extract_model_from_json(raw: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(raw).ok()?;
     v.get("modelSelection")
@@ -530,13 +583,16 @@ fn extract_branch_from_json(raw: &str) -> Option<String> {
     v.get("branch").and_then(|b| b.as_str()).map(ToOwned::to_owned)
 }
 
+/// Only classify a thread as a subagent if `lineage.relationshipToParent` is `"subagent"` or `"delegate"`.
+/// Forked user threads / side-chats (`relationshipToParent: "fork"`) have a `parentThreadId` too and MUST NOT be hidden!
 fn is_subagent_payload(raw: &str) -> bool {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
         return false;
     };
     v.get("lineage")
-        .and_then(|l| l.get("parentThreadId"))
-        .map(|p| !p.is_null())
+        .and_then(|l| l.get("relationshipToParent"))
+        .and_then(|r| r.as_str())
+        .map(|rel| matches!(rel.to_ascii_lowercase().as_str(), "subagent" | "delegate"))
         .unwrap_or(false)
 }
 
@@ -705,5 +761,13 @@ mod tests {
         assert_eq!(snap.threads[0].thread_id, "t2"); // attention sorts first
         assert_eq!(snap.threads[1].thread_id, "t1");
         assert_eq!(snap.threads[1].model.as_deref(), Some("gemini-4-neon"));
+    }
+
+    #[test]
+    fn forked_side_chat_threads_are_not_misclassified_as_subagents() {
+        let fork_payload = r#"{"lineage":{"parentThreadId":"root-1","relationshipToParent":"fork","sideChat":true}}"#;
+        let subagent_payload = r#"{"lineage":{"parentThreadId":"root-1","relationshipToParent":"subagent"}}"#;
+        assert!(!is_subagent_payload(fork_payload));
+        assert!(is_subagent_payload(subagent_payload));
     }
 }

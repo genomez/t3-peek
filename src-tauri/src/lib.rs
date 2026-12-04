@@ -87,6 +87,7 @@ pub fn run() {
             commands::save_settings,
             commands::reset_settings,
             commands::get_monitors,
+            commands::get_taskbar_metrics,
             commands::set_overlay_dimensions,
             commands::toggle_overlay,
             commands::set_click_through_locked,

@@ -283,58 +283,54 @@ export const StyleTab: React.FC = () => {
           </div>
 
           <div className="space-y-2">
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 gap-3">
               {(
                 [
                   ["ring", "Ring"],
                   ["bar", "Bar"],
-                  ["minimal", "Dot"],
                 ] as [GaugeStyle, string][]
               ).map(([style, label]) => {
-                const selected = settings.gaugeStyle === style;
+                const effectiveStyle = settings.gaugeStyle === "bar" ? "bar" : "ring";
+                const selected = effectiveStyle === style;
                 return (
                   <button
                     key={style}
                     type="button"
                     onClick={() => void updateSettings({ gaugeStyle: style })}
                     className={cn(
-                      "pressable flex items-center justify-center gap-2 rounded-[10px] bg-[#1c1c20] py-2.5 px-2.5 cursor-pointer",
+                      "pressable flex items-center justify-center gap-2.5 rounded-[10px] bg-[#1c1c20] py-2.5 px-3 cursor-pointer",
                       selected
                         ? "ring-[1.5px] ring-[#f4f4f5] text-[#f4f4f5]"
                         : "ring-1 ring-[rgba(255,255,255,0.08)] text-[#a1a1aa] hover:text-[#f4f4f5]",
                     )}
                   >
-                    {style === "ring" && (
+                    {style === "ring" ? (
                       <ProgressRing
                         runningCount={2}
                         waitingCount={1}
-                        size={14}
+                        size={15}
                         runningColor="#22c55e"
                         waitingColor="#eab308"
                         trackColor="rgba(255,255,255,0.14)"
                       />
-                    )}
-                    {style === "bar" && (
+                    ) : (
                       <ProgressBar
                         runningCount={2}
                         waitingCount={1}
-                        width={22}
+                        width={24}
                         height={4}
                         runningColor="#22c55e"
                         waitingColor="#eab308"
                         trackColor="rgba(255,255,255,0.14)"
                       />
                     )}
-                    {style === "minimal" && (
-                      <span className="h-2 w-2 rounded-full bg-[#22c55e] shrink-0" />
-                    )}
-                    <span className="text-[12.5px] font-medium">{label}</span>
+                    <span className="text-[13px] font-medium">{label}</span>
                   </button>
                 );
               })}
             </div>
             <p className="text-[11.5px] text-[#71717a] leading-relaxed">
-              Each segment represents 1 active thread — green for running, amber for waiting.
+              Applies to both RUN threads and LIM provider gauges — dashed when empty (0%), slashed badge when exhausted.
             </p>
           </div>
         </div>

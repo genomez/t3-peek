@@ -366,6 +366,14 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       ? "amber"
       : "none";
 
+  const visibleProviderLimits = providerLimits.slice(0, 4);
+  const anyVisibleLimitExhausted = visibleProviderLimits.some((prov) => {
+    const winCount = prov.windows.length;
+    const activeIdx = winCount > 0 ? (limitWindowIdx[prov.id] ?? 0) % winCount : 0;
+    const activeWin = prov.windows[activeIdx];
+    return activeWin != null && Math.round(activeWin.usedPercent) >= 100;
+  });
+
   const hudCapsule = (
     <div
       className={cn(
@@ -594,11 +602,11 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           pillOpacity={settings.pillOpacity}
           labelFontSize={labelSize}
           fontFamily={pillFontFamily}
-          highlight={providerLimits.some((p) => p.quotaReached) ? "rose" : "none"}
+          highlight={anyVisibleLimitExhausted ? "rose" : "none"}
           title="Provider limits — hover for %, click any provider to switch between 5h and 7d windows"
         >
           <div className="flex items-center gap-2.5 flex-wrap justify-end">
-            {providerLimits.slice(0, 4).map((prov) => {
+            {visibleProviderLimits.map((prov) => {
               const winCount = prov.windows.length;
               const activeIdx = winCount > 0 ? (limitWindowIdx[prov.id] ?? 0) % winCount : 0;
               const activeWin = prov.windows[activeIdx];

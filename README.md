@@ -1,107 +1,67 @@
 <p align="center">
-  <img src="docs/screenshots/hero-banner.png" width="100%" alt="T3 Hearth — quiet status HUD and taskbar companion for T3 Code" />
+  <img src="assets/logo.png" width="72" alt="T3 Peek" />
 </p>
 
-<h1 align="center">T3 Hearth</h1>
+<h1 align="center">T3 Peek</h1>
 
 <p align="center">
-  A quiet status HUD and taskbar companion for <a href="https://t3.codes">T3 Code</a>.<br />
-  Watch running threads, pending approvals, subagents, and cloud VMs without breaking flow.
+  A lightweight desktop HUD and taskbar bar for <a href="https://t3.codes">T3 Code</a>.<br />
+  See running threads, pending approvals, live tool cadence, and remote VMs from any window.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-52525b?style=flat-square" alt="MIT License" />
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-52525b?style=flat-square" alt="Windows and macOS" />
-  <img src="https://img.shields.io/badge/stack-Tauri%20v2%20%2B%20Rust%20%2B%20React-52525b?style=flat-square" alt="Tauri v2, Rust, and React" />
+  <img src="docs/screenshots/hero-banner.png" width="100%" alt="T3 Peek floating HUD, thread drawer, and Windows taskbar dock on desktop wallpaper" />
 </p>
 
----
+## What it shows
 
-## Why T3 Hearth
+T3 Peek reads T3 Code's local `statev2.sqlite` in read-only WAL mode (`SQLITE_OPEN_READ_ONLY`) and optionally polls remote cloud VMs over read-only SSH.
 
-When you have several coding agents running in **T3 Code** — locally or on a remote cloud VM — constantly switching windows to check whether a thread finished or paused for approval breaks focus.
+- **RUN**: Count of active threads with a per-thread segmented ring or bar. Each segment is one active thread (green = running, amber = waiting on you).
+- **WAIT**: Pending approvals and questions. Auto-hides at zero in Essential mode and tight taskbars, then pops in amber when a thread needs input.
+- **NOW**: Active thread title and elapsed time. Cycles through all running threads every 5 seconds (hover to pause), with an optional horizontal scroll for long titles.
+- **ACT**: Rolling 2.5-minute waveform of tool calls, file edits, and turn items, paired with actions per minute (`/m`).
+- **VM**: One dot per connected cloud VM or T3 Connect peer. Green = connected, pulsing teal = running a thread, yellow = connection issue or waiting, red = error.
 
-**T3 Hearth** stays out of the way in a corner of your desktop or tucked neatly inside your Windows taskbar. Chrome stays neutral graphite; only live status dots carry color — sage green when a thread is running, warm amber when it needs your approval or input.
-
-It reads T3 Code's local `statev2.sqlite` strictly in read-only WAL mode (`SQLITE_OPEN_READ_ONLY`), with optional read-only SSH polling for remote cloud VMs such as Oracle Cloud (OCI).
-
----
-
-## Live HUD Modes
-
-Real captures from **T3 Hearth** watching live T3 Code sessions on Windows 11 — Dark floating HUD (Ring gauge), Light floating HUD (Bar gauge), and compact 36px **Windows Taskbar Dock** mode:
+Click any pill to open the thread drawer and jump straight into that thread in T3 Code.
 
 <p align="center">
-  <img src="docs/screenshots/hud-modes-gallery.png" width="100%" alt="T3 Hearth Dark, Light, and Windows Taskbar Dock live captures" />
+  <img src="docs/screenshots/hud-modes-gallery.png" width="100%" alt="T3 Peek Dark floating, Light floating, and Essential compact modes" />
 </p>
 
----
+## Built for desktop and taskbar
 
-## Interactive Thread Drawer
-
-Click any module on the HUD to expand a clean thread list anchored directly to the bar (opening downward when pinned at top, upward when docked in the Windows taskbar). Filter by **All**, **Active**, **Waiting**, or **Cloud**, and click any row to jump straight into T3 Code.
-
-Press `Ctrl/Cmd + Shift + L` whenever you want **Click-Through Lock** so mouse events pass straight through the HUD.
+- **Windows taskbar dock**: Auto-fits to available space beside your system tray and shrinks to a slim resting pill when idle.
+- **Essential and Standard presets**: Pick a compact taskbar bar or the full desktop HUD, then override any module.
+- **5 bundled fonts**: Instrument Sans, DM Sans, Plus Jakarta Sans, Inter, and SF Pro shipped offline with adjustable label and value sizes.
+- **Dark and Light themes**: Adjustable opacity, toggleable pill-shaped drop shadow, and click-through lock.
+- **Automatic updates**: Checks GitHub Releases in the background and installs new versions in one click.
 
 <p align="center">
-  <img src="docs/screenshots/hud-dark-popover.png" width="88%" alt="T3 Hearth interactive thread drawer" />
+  <img src="docs/screenshots/settings-showcase.png" width="100%" alt="T3 Peek Display and Appearance settings" />
 </p>
 
----
-
-## Settings
-
-A compact, frameless desktop utility organized into four tabs: **Display**, **Appearance**, **Sources**, and **Preferences**.
-
-### Display
-Choose which telemetry modules appear on the HUD (`RUN`, `WAIT`, `SUB`, `NOW`, `ACT` waveform, `VM`) and adjust the local refresh interval.
-
-<p align="center">
-  <img src="docs/screenshots/settings-metrics.png" width="76%" alt="T3 Hearth Display settings" />
-</p>
-
-### Appearance & Windows Taskbar Dock
-Switch between floating placement (3×2 visual screen anchor tiles, Horizontal or Vertical orientation, multi-monitor selector) and **Windows Taskbar Dock** (left of system tray, center right, or left edge with pixel offset), plus Dark/Light theme, Ring/Bar/Plain gauges, opacity, and type scale.
-
-<p align="center">
-  <img src="docs/screenshots/settings-style-dock.png" width="76%" alt="T3 Hearth Appearance settings" />
-</p>
-
-### Sources (Local + Cloud VMs)
-Auto-detects `~/.t3/userdata/statev2.sqlite` and linked T3 environments (such as an Oracle Cloud OCI `t3-code-connector`), and lets you configure read-only SSH Cloud VM monitors with 1-click connection testing.
-
-<p align="center">
-  <img src="docs/screenshots/settings-environments.png" width="76%" alt="T3 Hearth Sources settings" />
-</p>
-
----
-
-## Global Shortcuts
+## Shortcuts
 
 | Action | Windows | macOS |
 | --- | --- | --- |
 | Show or hide HUD | `Ctrl + Shift + M` | `Cmd + Shift + M` |
 | Toggle click-through lock | `Ctrl + Shift + L` | `Cmd + Shift + L` |
 
----
+## Install
 
-## Development
+Download the latest Windows (`.exe` / `.msi`) or macOS (`.dmg`) installer from [GitHub Releases](https://github.com/saim-x/t3-monitor/releases).
 
-### Prerequisites
+## Build from source
 
-- **Node.js** 22+ and **pnpm** 10+
-- **Rust** stable toolchain (`rustup`, `cargo`)
-- **Windows**: Visual Studio C++ Build Tools & WebView2
-- **macOS**: Xcode Command Line Tools
-
-### Run Locally
+Requires Node.js 22+, pnpm 10+, and Rust (stable).
 
 ```bash
 pnpm install
 pnpm tauri:dev
 ```
 
-### Verify & Build
+Run checks and build release installers:
 
 ```bash
 pnpm lint
@@ -111,19 +71,14 @@ cargo test --manifest-path src-tauri/Cargo.toml
 pnpm tauri:build
 ```
 
----
+### Signed auto-updates
 
-## Releases & Auto-Updater
+Tagging a release (`git tag v0.1.0 && git push origin v0.1.0`) runs [`.github/workflows/release.yml`](.github/workflows/release.yml) to build Windows and macOS installers plus `latest.json`.
 
-Pushing a version tag (`git tag v0.1.0 && git push origin v0.1.0`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build draft installers for Windows x64 (NSIS `.exe` & `.msi`), macOS Apple Silicon (`aarch64` `.dmg`), and macOS Intel (`x86_64` `.dmg`).
-
-To enable signed in-app auto-updates:
-1. Generate a signing keypair: `pnpm tauri signer generate -w ~/.tauri/t3-hearth.key`
+1. Generate a signing key: `pnpm tauri signer generate -w ~/.tauri/t3-peek.key`
 2. Add `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to GitHub repository secrets.
-3. Paste the public key into `plugins.updater.pubkey` in [`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json).
+3. Put the public key in `plugins.updater.pubkey` inside [`src-tauri/tauri.conf.json`](src-tauri/tauri.conf.json).
 
----
+## License
 
-## License & Inspiration
-
-Licensed under the [MIT License](LICENSE). Clean-room implementation inspired by the minimal pill HUD design of [Cleanmeter](https://github.com/SupaStellar/Cleanmeter).
+MIT. Inspired by the pill HUD design of [Cleanmeter](https://github.com/SupaStellar/Cleanmeter).

@@ -3,7 +3,7 @@ use crate::settings::SettingsManager;
 use crate::tray;
 use crate::types::{
     DisplayMonitorInfo, EnvironmentSummary, MonitorSettings, MonitorSnapshot, RemoteTestResult,
-    RemoteVmConfig,
+    RemoteVmConfig, TaskbarMetrics,
 };
 use crate::window_manager;
 use std::sync::RwLock;
@@ -69,6 +69,12 @@ pub fn reset_settings(
 #[tauri::command]
 pub fn get_monitors(app: AppHandle) -> Vec<DisplayMonitorInfo> {
     window_manager::list_monitors(&app)
+}
+
+#[tauri::command]
+pub fn get_taskbar_metrics(app: AppHandle, mgr: State<'_, SettingsManager>) -> TaskbarMetrics {
+    let settings = mgr.get();
+    window_manager::measure_taskbar_metrics(&app, &settings)
 }
 
 #[tauri::command]

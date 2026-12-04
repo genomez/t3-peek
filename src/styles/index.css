@@ -124,10 +124,37 @@
   animation: popover-in-up 150ms var(--ease-out) forwards;
 }
 
+@keyframes ticker-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ticker-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ticker-swap {
+  animation: ticker-slide-in 220ms var(--ease-out) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .popover-enter-down,
   .popover-enter-up {
     animation: none;
+  }
+  .ticker-swap {
+    animation: ticker-fade-in 180ms ease forwards;
   }
   .pressable {
     transition: none;

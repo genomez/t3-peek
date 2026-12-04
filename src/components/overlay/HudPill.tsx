@@ -89,7 +89,13 @@ export const HudPill: React.FC<HudPillProps> = ({
           {label}
         </span>
       )}
-      <div className={cn("flex items-center shrink-0", ultraCompact ? "gap-1.5" : "gap-2")}>
+      <div
+        className={cn(
+          "flex items-center",
+          horizontal ? "shrink-0" : "flex-1 min-w-0 justify-end",
+          ultraCompact ? "gap-1.5" : "gap-2",
+        )}
+      >
         {children}
       </div>
     </Tag>

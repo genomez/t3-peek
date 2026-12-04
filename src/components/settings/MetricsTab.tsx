@@ -1,86 +1,134 @@
 import React from "react";
 import { RangeSlider, SettingRow, SettingsGroup, ToggleSwitch } from "@/components/ui/Controls";
+import { cn } from "@/lib/utils";
 import { useMonitorStore } from "@/stores/monitor-store";
 
 export const MetricsTab: React.FC = () => {
   const settings = useMonitorStore((s) => s.settings);
   const snapshot = useMonitorStore((s) => s.snapshot);
   const updateSettings = useMonitorStore((s) => s.updateSettings);
+  const applyPreset = useMonitorStore((s) => s.applyPreset);
 
   return (
     <div className="space-y-6">
+      {/* Compact Essential vs Standard Presets */}
+      <SettingsGroup
+        title="HUD preset"
+        action={
+          settings.hudPreset === "custom" ? (
+            <span className="text-[11px] text-[#71717a]">Custom modules</span>
+          ) : undefined
+        }
+      >
+        <div className="grid grid-cols-2 gap-2.5 p-3.5">
+          {(
+            [
+              {
+                id: "essential",
+                title: "Essential",
+                desc: "Compact taskbar bar — RUN, rotating NOW, and WAIT only when needed",
+              },
+              {
+                id: "standard",
+                title: "Standard",
+                desc: "Full HUD — adds the 2.5-min activity graph and live actions/min",
+              },
+            ] as const
+          ).map((preset) => {
+            const active = settings.hudPreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => void applyPreset(preset.id)}
+                className={cn(
+                  "pressable rounded-[9px] bg-[#1c1c20] p-3 text-left cursor-pointer transition-colors",
+                  active
+                    ? "ring-[1.5px] ring-[#f4f4f5] text-[#f4f4f5]"
+                    : "ring-1 ring-[rgba(255,255,255,0.08)] text-[#a1a1aa] hover:text-[#f4f4f5] hover:ring-[rgba(255,255,255,0.16)]",
+                )}
+              >
+                <div className="text-[13px] font-medium text-[#f4f4f5]">{preset.title}</div>
+                <div className="text-[11.5px] text-[#71717a] mt-1 leading-snug">
+                  {preset.desc}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </SettingsGroup>
+
       <SettingsGroup
         title="HUD modules"
         action={
           <span className="font-mono-num text-[11.5px] text-[#71717a]">
             {snapshot.serverOnline
-              ? `${snapshot.workingCount} working · ${snapshot.attentionCount} waiting · ${snapshot.completedTodayCount} today`
+              ? `${snapshot.workingCount} running · ${snapshot.attentionCount} waiting · ${snapshot.completedTodayCount} today`
               : "T3 Code offline"}
           </span>
         }
       >
         <SettingRow
           label="Working threads"
-          hint="Active run count with progress gauge"
+          hint="Active count with per-thread segmented gauge (green running, amber waiting)"
           control={
             <ToggleSwitch
               checked={settings.showWorkingPill}
-              onCheckedChange={(v) => void updateSettings({ showWorkingPill: v })}
+              onCheckedChange={(v) =>
+                void updateSettings({ showWorkingPill: v, hudPreset: "custom" })
+              }
               ariaLabel="Toggle working threads"
             />
           }
         />
         <SettingRow
           label="Waiting for input"
-          hint="Highlights approvals and pending questions"
+          hint="Approvals & pending questions (auto-hides when 0 in Essential / tight taskbar)"
           control={
             <ToggleSwitch
               checked={settings.showAttentionPill}
-              onCheckedChange={(v) => void updateSettings({ showAttentionPill: v })}
+              onCheckedChange={(v) =>
+                void updateSettings({ showAttentionPill: v, hudPreset: "custom" })
+              }
               ariaLabel="Toggle waiting for input"
             />
           }
         />
         <SettingRow
-          label="Subagents & workflows"
-          hint="Running child agents and workflow steps"
-          control={
-            <ToggleSwitch
-              checked={settings.showSubagentsPill}
-              onCheckedChange={(v) => void updateSettings({ showSubagentsPill: v })}
-              ariaLabel="Toggle subagents and workflows"
-            />
-          }
-        />
-        <SettingRow
           label="Active thread"
-          hint="Current workspace name and elapsed timer"
+          hint="Smoothly cycles through every running thread every 5s (hover to pause)"
           control={
             <ToggleSwitch
               checked={settings.showTickerPill}
-              onCheckedChange={(v) => void updateSettings({ showTickerPill: v })}
+              onCheckedChange={(v) =>
+                void updateSettings({ showTickerPill: v, hudPreset: "custom" })
+              }
               ariaLabel="Toggle active thread ticker"
             />
           }
         />
         <SettingRow
-          label="Activity waveform"
-          hint="Live cadence line of recent tool calls"
+          label="Activity graph"
+          hint="Live 2.5-min waveform of tool calls, file edits & turn updates per minute"
           control={
             <ToggleSwitch
               checked={settings.showSparklinePill}
-              onCheckedChange={(v) => void updateSettings({ showSparklinePill: v })}
-              ariaLabel="Toggle activity waveform"
+              onCheckedChange={(v) =>
+                void updateSettings({ showSparklinePill: v, hudPreset: "custom" })
+              }
+              ariaLabel="Toggle activity graph"
             />
           }
         />
         <SettingRow
           label="Cloud VMs"
-          hint="Linked environments and remote SSH hosts"
+          hint="Shows connection state (On/Off) and live running or waiting threads on remote VMs"
           control={
             <ToggleSwitch
               checked={settings.showRemoteBadge}
-              onCheckedChange={(v) => void updateSettings({ showRemoteBadge: v })}
+              onCheckedChange={(v) =>
+                void updateSettings({ showRemoteBadge: v, hudPreset: "custom" })
+              }
               ariaLabel="Toggle cloud VM indicator"
             />
           }

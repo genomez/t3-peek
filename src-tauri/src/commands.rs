@@ -48,6 +48,7 @@ pub fn save_settings(
         window_manager::apply_overlay_window_flags(&win, &saved);
     }
     window_manager::apply_overlay_layout(&app, &saved);
+    crate::ensure_shortcuts_registered(&app, &saved);
     let _ = app.emit("t3-settings-changed", &saved);
     Ok(saved)
 }
@@ -62,6 +63,7 @@ pub fn reset_settings(
         window_manager::apply_overlay_window_flags(&win, &saved);
     }
     window_manager::apply_overlay_layout(&app, &saved);
+    crate::ensure_shortcuts_registered(&app, &saved);
     let _ = app.emit("t3-settings-changed", &saved);
     Ok(saved)
 }
@@ -123,8 +125,8 @@ pub fn open_in_t3(
 ) -> Result<(), String> {
     // 1. Prefer launching T3 Code into the workspace via the official `t3 app` CLI when local
     if let Some(root) = workspace_root.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let cli_bin = if cfg!(windows) { "t3.cmd" } else { "t3" };
-        let mut cmd = std::process::Command::new(cli_bin);
+        let cli_bin = remote_vm::resolve_t3_cli();
+        let mut cmd = std::process::Command::new(&cli_bin);
         cmd.args(["app", root]);
         #[cfg(windows)]
         {
@@ -141,9 +143,23 @@ pub fn open_in_t3(
         Some(tid) => format!("t3code://thread/{tid}"),
         None => "t3code://".to_string(),
     };
-    app.opener()
-        .open_url(&uri, None::<&str>)
-        .map_err(|e| format!("Could not open T3 Code ({uri}): {e}"))
+    if app.opener().open_url(&uri, None::<&str>).is_ok() {
+        return Ok(());
+    }
+
+    // 3. macOS app fallback when neither `t3` CLI nor `t3code://` handler is registered
+    #[cfg(target_os = "macos")]
+    {
+        if std::process::Command::new("/usr/bin/open")
+            .args(["-a", "T3 Code"])
+            .spawn()
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+
+    Err(format!("Could not open T3 Code ({uri})"))
 }
 
 #[tauri::command]

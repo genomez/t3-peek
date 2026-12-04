@@ -1,14 +1,20 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Cloud } from "lucide-react";
 import { HudPill } from "./HudPill";
 import { ActivitySparkline, ProgressBar, ProgressRing } from "./MicroGauges";
 import { ThreadPopover } from "./ThreadPopover";
-import type { AlertEvent, MonitorSettings, MonitorSnapshot } from "@/lib/types";
+import type {
+  AlertEvent,
+  MonitorSettings,
+  MonitorSnapshot,
+  TaskbarMetrics,
+  ThreadSummary,
+} from "@/lib/types";
 import { cn, formatElapsed, truncateLabel } from "@/lib/utils";
 
 interface OverlayHudProps {
   snapshot: MonitorSnapshot;
   settings: MonitorSettings;
+  taskbarMetrics?: TaskbarMetrics;
   recentAlert?: AlertEvent | null;
   popoverOpen: boolean;
   onPopoverOpenChange: (open: boolean) => void;
@@ -16,9 +22,19 @@ interface OverlayHudProps {
   previewMode?: boolean;
 }
 
+function getThreadDisplayLabel(thread: ThreadSummary): string {
+  const title = thread.title.trim();
+  const lower = title.toLowerCase();
+  if (title.length > 0 && lower !== "new thread" && lower !== "untitled" && lower !== "untitled thread") {
+    return title;
+  }
+  return thread.projectTitle || "Active thread";
+}
+
 export const OverlayHud: React.FC<OverlayHudProps> = ({
   snapshot,
   settings,
+  taskbarMetrics,
   recentAlert,
   popoverOpen,
   onPopoverOpenChange,
@@ -26,24 +42,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   previewMode = false,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
-
-  const hasRunning = snapshot.workingCount > 0 || popoverOpen;
-  useEffect(() => {
-    if (!hasRunning) return;
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [hasRunning]);
-
-  const dark = settings.themeMode === "dark";
-  const isTaskbar = settings.placementMode === "taskbar";
-  const isHorizontal = isTaskbar || settings.orientation === "horizontal";
-  const compact = isTaskbar;
-
-  const expandUpward =
-    isTaskbar ||
-    settings.anchor === "bottomLeft" ||
-    settings.anchor === "bottomCenter" ||
-    settings.anchor === "bottomRight";
+  const [tickerIndex, setTickerIndex] = useState(0);
+  const [tickerPaused, setTickerPaused] = useState(false);
 
   const activeThreads = useMemo(() => {
     const mainThreads = snapshot.threads.filter((t) => !t.isSubagentThread);
@@ -52,53 +52,188 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     );
   }, [snapshot.threads]);
 
-  const leadThread = activeThreads[0] ?? null;
-  const extraActiveCount = Math.max(0, activeThreads.length - 1);
+  const waitingThreadCount = useMemo(
+    () =>
+      activeThreads.filter((t) => t.pendingRequestCount > 0 || t.status === "waiting").length,
+    [activeThreads],
+  );
+
+  const hasRunning = activeThreads.length > 0 || popoverOpen;
+  useEffect(() => {
+    if (!hasRunning) return;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [hasRunning]);
+
+  // Smoothly cycle through every active thread every 5 seconds when >1 thread is active
+  useEffect(() => {
+    if (activeThreads.length <= 1 || tickerPaused) return;
+    const id = setInterval(() => {
+      setTickerIndex((prev) => (prev + 1) % activeThreads.length);
+    }, 5000);
+    return () => clearInterval(id);
+  }, [activeThreads.length, tickerPaused]);
+
+  const safeTickerIdx =
+    activeThreads.length > 0 ? tickerIndex % activeThreads.length : 0;
+  const currentThread = activeThreads[safeTickerIdx] ?? null;
+
+  const dark = settings.themeMode === "dark";
+  const isTaskbar = settings.placementMode === "taskbar";
+  const isEssential = settings.hudPreset === "essential";
+  const autoFit = isTaskbar && settings.taskbarAutoFit;
+  const availTaskbarWidth = taskbarMetrics?.availableWidth ?? 320;
+  const tightTaskbar = autoFit && availTaskbarWidth < 360;
+
+  const isHorizontal = isTaskbar || settings.orientation === "horizontal";
+  const compact = isTaskbar || isEssential;
+  const ultraCompact = isTaskbar && (isEssential || tightTaskbar);
+  const isIdle =
+    snapshot.serverOnline &&
+    snapshot.workingCount === 0 &&
+    snapshot.attentionCount === 0 &&
+    activeThreads.length === 0;
+
+  // Dynamic taskbar slimming: shrink down cleanly when idle or space-constrained
+  const showWaitPill =
+    settings.showAttentionPill &&
+    (!(isEssential || tightTaskbar) || snapshot.attentionCount > 0);
+  const showNowPill =
+    settings.showTickerPill && !(autoFit && isIdle && !previewMode);
+  const showActPill =
+    settings.showSparklinePill &&
+    !isEssential &&
+    !tightTaskbar &&
+    !(autoFit && isIdle && !previewMode);
+
+  const expandUpward =
+    isTaskbar ||
+    settings.anchor === "bottomLeft" ||
+    settings.anchor === "bottomCenter" ||
+    settings.anchor === "bottomRight";
 
   const remoteEnvs = useMemo(
     () => snapshot.environments.filter((e) => e.kind !== "local"),
     [snapshot.environments],
   );
   const remoteWorking = remoteEnvs.reduce((acc, e) => acc + e.workingCount, 0);
+  const remoteAttention = remoteEnvs.reduce((acc, e) => acc + e.attentionCount, 0);
   const remoteOnlineCount = remoteEnvs.filter(
     (e) => e.status === "online" || e.status === "reachable",
   ).length;
+  const hasRemoteError = remoteEnvs.some(
+    (e) => e.status === "error" || e.status === "offline",
+  );
+  const hasSshVms = remoteEnvs.some((e) => e.kind === "ssh_vm");
+
+  const showVmPill =
+    settings.showRemoteBadge &&
+    remoteEnvs.length > 0 &&
+    (!(autoFit && isIdle && !previewMode) ||
+      remoteWorking > 0 ||
+      remoteAttention > 0 ||
+      remoteOnlineCount === 0);
 
   const outerBg = dark
     ? isTaskbar
-      ? "rgba(22, 22, 25, 0.84)"
-      : "rgba(24, 24, 27, 0.74)"
+      ? "rgba(22, 22, 25, 0.90)"
+      : "rgba(22, 22, 25, 0.86)"
     : isTaskbar
-      ? "rgba(255, 255, 255, 0.86)"
-      : "rgba(255, 255, 255, 0.78)";
+      ? "rgba(248, 248, 250, 0.95)"
+      : "rgba(248, 248, 250, 0.94)";
 
   const outerBorder = dark
-    ? "1px solid rgba(255, 255, 255, 0.08)"
-    : "1px solid rgba(12, 17, 29, 0.08)";
+    ? "1px solid rgba(255, 255, 255, 0.09)"
+    : "1px solid rgba(12, 17, 29, 0.12)";
 
   const textPrimary = dark ? "#f4f4f5" : "#0c111d";
-  const textMuted = dark ? "rgba(255, 255, 255, 0.54)" : "rgba(12, 17, 29, 0.48)";
-  const trackColor = dark ? "rgba(255, 255, 255, 0.12)" : "rgba(12, 17, 29, 0.12)";
-  const valueSize = compact ? Math.min(settings.valueFontSize, 12) : settings.valueFontSize;
+  const textMuted = dark ? "rgba(255, 255, 255, 0.54)" : "rgba(12, 17, 29, 0.52)";
+  const trackColor = dark ? "rgba(255, 255, 255, 0.14)" : "rgba(12, 17, 29, 0.13)";
+  const valueSize = ultraCompact
+    ? Math.min(settings.valueFontSize, 11.5)
+    : compact
+      ? Math.min(settings.valueFontSize, 12)
+      : settings.valueFontSize;
+
+  const runningGreen = dark ? "#22c55e" : "#16a34a";
+  const waitingAmber = dark ? "#eab308" : "#d97706";
+  const waitingText = dark ? "#facc15" : "#b45309";
+  const offlineRed = dark ? "#ef4444" : "#dc2626";
 
   const handlePillClick = () => {
     if (settings.clickThroughLocked && !previewMode) return;
     onPopoverOpenChange(!popoverOpen);
   };
 
-  const ringRatio = !snapshot.serverOnline
-    ? 0
-    : Math.min(1, snapshot.workingCount / Math.max(4, snapshot.workingCount));
-
-  const runColor = !snapshot.serverOnline
-    ? textMuted
-    : snapshot.workingCount > 0
-      ? dark
-        ? "#22c55e"
-        : "#15803d"
-      : textMuted;
-
   const alertHighlight = recentAlert?.kind === "failed" ? "rose" : "none";
+
+  // Meaningful tooltips
+  const runTooltip = !snapshot.serverOnline
+    ? "T3 Code server is offline"
+    : activeThreads.length === 0
+      ? `Idle · ${snapshot.completedTodayCount} run(s) finished today · Click to view threads`
+      : `${snapshot.workingCount} running${waitingThreadCount > 0 ? ` · ${waitingThreadCount} waiting on you` : ""} (each segment = 1 active thread) · Click to view`;
+
+  const waitThreads = activeThreads.filter(
+    (t) => t.pendingRequestCount > 0 || t.status === "waiting",
+  );
+  const waitTooltip =
+    snapshot.attentionCount > 0
+      ? `Waiting on you: ${waitThreads
+          .map((t) => `${getThreadDisplayLabel(t)} (${t.pendingRequestKind ?? "input"})`)
+          .join(", ")}`
+      : "No pending approvals or questions";
+
+  const vmStatusColor =
+    remoteOnlineCount === 0
+      ? offlineRed
+      : remoteAttention > 0
+        ? waitingAmber
+        : remoteWorking > 0
+          ? runningGreen
+          : dark
+            ? "rgba(34, 197, 94, 0.78)"
+            : "rgba(22, 163, 74, 0.85)";
+
+  const vmDisplayText =
+    remoteOnlineCount === 0
+      ? "Off"
+      : remoteAttention > 0
+        ? `${remoteAttention} wait`
+        : remoteWorking > 0
+          ? `${remoteWorking} run`
+          : hasSshVms
+            ? remoteOnlineCount > 1
+              ? `${remoteOnlineCount} idle`
+              : "Idle"
+            : remoteOnlineCount > 1
+              ? `${remoteOnlineCount} on`
+              : "On";
+
+  const vmTooltipLines = remoteEnvs.map((e) => {
+    const conn =
+      e.status === "online" || e.status === "reachable"
+        ? "Connected"
+        : e.status === "error"
+          ? `Error${e.lastError ? `: ${e.lastError}` : ""}`
+          : "Offline";
+    if (e.kind === "ssh_vm") {
+      return `${e.label}: ${conn} · ${e.workingCount} running${e.attentionCount > 0 ? `, ${e.attentionCount} waiting` : ""}`;
+    }
+    return `${e.label}: ${conn} (T3 Connect peer — add SSH in Sources to track live VM threads)`;
+  });
+
+  const capsuleShadow =
+    settings.pillShadow && !isTaskbar
+      ? dark
+        ? "0 4px 12px rgba(0, 0, 0, 0.28), 0 1px 3px rgba(0, 0, 0, 0.18)"
+        : "0 4px 12px rgba(12, 17, 29, 0.12), 0 1px 3px rgba(12, 17, 29, 0.08)"
+      : "none";
+
+  const tickerTextWidth = ultraCompact ? 116 : compact ? 136 : 168;
+  const currentIsWaiting =
+    currentThread != null &&
+    (currentThread.pendingRequestCount > 0 || currentThread.status === "waiting");
 
   const hudCapsule = (
     <div
@@ -107,52 +242,66 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         isHorizontal ? "flex-row items-stretch" : "flex-col items-stretch",
       )}
       style={{
-        gap: 4,
-        padding: compact ? 3 : 4,
+        gap: ultraCompact ? 3 : 4,
+        padding: ultraCompact ? 2.5 : compact ? 3 : 4,
         borderRadius: isHorizontal ? 9999 : 12,
         backgroundColor: outerBg,
         border: outerBorder,
-        backdropFilter: settings.backdropBlur ? "blur(16px)" : undefined,
+        backdropFilter:
+          settings.backdropBlur && previewMode ? "blur(16px)" : undefined,
         color: textPrimary,
-        boxShadow: isTaskbar
-          ? "0 1px 6px rgba(0, 0, 0, 0.18)"
-          : dark
-            ? "0 8px 24px rgba(0, 0, 0, 0.28)"
-            : "0 6px 20px rgba(12, 17, 29, 0.10)",
+        boxShadow: capsuleShadow,
       }}
     >
-      {/* RUN — Working Threads */}
+      {/* RUN — Working Threads with Meaningful Per-Thread Segmented Gauge */}
       {settings.showWorkingPill && (
         <HudPill
           label="RUN"
           horizontal={isHorizontal}
           compact={compact}
+          ultraCompact={ultraCompact}
           dark={dark}
           pillOpacity={settings.pillOpacity}
           labelFontSize={settings.labelFontSize}
           highlight={alertHighlight}
           onClick={handlePillClick}
-          title={
-            snapshot.serverOnline
-              ? `${snapshot.workingCount} working thread(s) · Click to view threads`
-              : "T3 Code server offline"
-          }
+          title={runTooltip}
         >
           {settings.gaugeStyle === "ring" && (
             <ProgressRing
-              ratio={snapshot.workingCount > 0 ? Math.max(0.28, ringRatio) : 0}
-              size={compact ? 13 : 14}
-              strokeColor={runColor}
+              runningCount={snapshot.workingCount}
+              waitingCount={waitingThreadCount}
+              offline={!snapshot.serverOnline}
+              size={ultraCompact ? 12 : compact ? 13 : 14}
+              runningColor={runningGreen}
+              waitingColor={waitingAmber}
               trackColor={trackColor}
             />
           )}
           {settings.gaugeStyle === "bar" && (
             <ProgressBar
-              ratio={snapshot.workingCount > 0 ? Math.max(0.28, ringRatio) : 0}
-              width={compact ? 18 : 22}
+              runningCount={snapshot.workingCount}
+              waitingCount={waitingThreadCount}
+              offline={!snapshot.serverOnline}
+              width={ultraCompact ? 16 : compact ? 18 : 24}
               height={4}
-              fillColor={runColor}
+              runningColor={runningGreen}
+              waitingColor={waitingAmber}
               trackColor={trackColor}
+            />
+          )}
+          {settings.gaugeStyle === "minimal" && (
+            <span
+              className="h-1.5 w-1.5 rounded-full shrink-0"
+              style={{
+                backgroundColor: !snapshot.serverOnline
+                  ? offlineRed
+                  : snapshot.workingCount > 0
+                    ? runningGreen
+                    : waitingThreadCount > 0
+                      ? waitingAmber
+                      : trackColor,
+              }}
             />
           )}
           <span
@@ -160,36 +309,41 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
             style={{
               fontSize: valueSize,
               color: !snapshot.serverOnline
-                ? textMuted
+                ? offlineRed
                 : snapshot.workingCount > 0
                   ? textPrimary
                   : textMuted,
             }}
           >
-            {snapshot.serverOnline ? snapshot.workingCount : "OFF"}
+            {!snapshot.serverOnline
+              ? "OFF"
+              : autoFit && isIdle && !previewMode
+                ? "Idle"
+                : snapshot.workingCount}
           </span>
         </HudPill>
       )}
 
       {/* WAIT — Pending Approvals / User Input */}
-      {settings.showAttentionPill && (
+      {showWaitPill && (
         <HudPill
           label="WAIT"
           horizontal={isHorizontal}
           compact={compact}
+          ultraCompact={ultraCompact}
           dark={dark}
           pillOpacity={settings.pillOpacity}
           labelFontSize={settings.labelFontSize}
           highlight={snapshot.attentionCount > 0 ? "amber" : "none"}
           onClick={handlePillClick}
-          title={`${snapshot.attentionCount} thread(s) waiting for approval or input`}
+          title={waitTooltip}
         >
           <span
             className="h-1.5 w-1.5 rounded-full shrink-0"
             style={{
               backgroundColor:
                 snapshot.attentionCount > 0
-                  ? "#eab308"
+                  ? waitingAmber
                   : dark
                     ? "rgba(255, 255, 255, 0.2)"
                     : "rgba(12, 17, 29, 0.2)",
@@ -199,12 +353,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
             className="font-mono-num font-medium leading-none"
             style={{
               fontSize: valueSize,
-              color:
-                snapshot.attentionCount > 0
-                  ? dark
-                    ? "#facc15"
-                    : "#a16207"
-                  : textMuted,
+              color: snapshot.attentionCount > 0 ? waitingText : textMuted,
             }}
           >
             {snapshot.attentionCount}
@@ -212,74 +361,77 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         </HudPill>
       )}
 
-      {/* SUB — Subagents & Workflows */}
-      {settings.showSubagentsPill && (
+      {/* NOW — Smooth 5s Rotating Active Thread Carousel */}
+      {showNowPill && (
         <HudPill
-          label="SUB"
+          label={currentIsWaiting ? "INPUT" : "NOW"}
           horizontal={isHorizontal}
           compact={compact}
+          ultraCompact={ultraCompact}
           dark={dark}
           pillOpacity={settings.pillOpacity}
           labelFontSize={settings.labelFontSize}
+          highlight={currentIsWaiting ? "amber" : "none"}
           onClick={handlePillClick}
-          title={`${snapshot.subagentActiveCount} active subagent(s), ${snapshot.workflowActiveCount} workflow(s)`}
+          onMouseEnter={() => setTickerPaused(true)}
+          onMouseLeave={() => setTickerPaused(false)}
+          title={
+            currentThread
+              ? `${currentThread.projectTitle} — ${currentThread.title}${
+                  activeThreads.length > 1
+                    ? ` (${safeTickerIdx + 1}/${activeThreads.length} active · rotates every 5s, hover to pause)`
+                    : ""
+                }`
+              : "No active threads"
+          }
         >
-          <span
-            className="font-mono-num font-medium leading-none"
-            style={{
-              fontSize: valueSize,
-              color:
-                snapshot.subagentActiveCount + snapshot.workflowActiveCount > 0
-                  ? textPrimary
-                  : textMuted,
-            }}
-          >
-            {snapshot.subagentActiveCount + snapshot.workflowActiveCount}
-          </span>
-        </HudPill>
-      )}
-
-      {/* ACTIVE — Clean Single-Line Thread Ticker (no nested pill boxes) */}
-      {settings.showTickerPill && (
-        <HudPill
-          label={leadThread?.pendingRequestCount ? "INPUT" : "NOW"}
-          horizontal={isHorizontal}
-          compact={compact}
-          dark={dark}
-          pillOpacity={settings.pillOpacity}
-          labelFontSize={settings.labelFontSize}
-          highlight={leadThread?.pendingRequestCount ? "amber" : "none"}
-          onClick={handlePillClick}
-          title={leadThread ? `${leadThread.projectTitle} — ${leadThread.title}` : "Idle"}
-        >
-          {leadThread ? (
-            <div className="flex items-center gap-2 max-w-[208px]">
-              <span
-                className="font-body font-medium truncate"
-                style={{ fontSize: Math.max(11, valueSize - 1), color: textPrimary }}
+          {currentThread ? (
+            <div
+              className="flex items-center gap-1.5 overflow-hidden"
+              style={{ width: isHorizontal ? tickerTextWidth : undefined }}
+            >
+              <div
+                key={currentThread.threadId}
+                className="ticker-swap flex items-center gap-1.5 min-w-0 flex-1"
               >
-                {truncateLabel(leadThread.projectTitle || leadThread.title, compact ? 16 : 20)}
-              </span>
-              {extraActiveCount > 0 && (
+                <span
+                  className="h-1.5 w-1.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: currentIsWaiting ? waitingAmber : runningGreen,
+                  }}
+                />
+                <span
+                  className="font-body font-medium truncate flex-1 min-w-0"
+                  style={{
+                    fontSize: Math.max(10.5, valueSize - 1),
+                    color: textPrimary,
+                  }}
+                >
+                  {truncateLabel(
+                    getThreadDisplayLabel(currentThread),
+                    ultraCompact ? 15 : compact ? 18 : 22,
+                  )}
+                </span>
+              </div>
+              {activeThreads.length > 1 && (
                 <span
                   className="font-mono-num shrink-0"
-                  style={{ fontSize: Math.max(10, valueSize - 2), color: textMuted }}
+                  style={{
+                    fontSize: Math.max(9.5, valueSize - 2.5),
+                    color: textMuted,
+                  }}
                 >
-                  +{extraActiveCount}
+                  {safeTickerIdx + 1}/{activeThreads.length}
                 </span>
               )}
               <span
                 className="font-mono-num shrink-0"
                 style={{
-                  fontSize: Math.max(10, valueSize - 2),
-                  color: leadThread.pendingRequestCount
-                    ? dark
-                      ? "#facc15"
-                      : "#a16207"
-                    : textMuted,
+                  fontSize: Math.max(9.5, valueSize - 2),
+                  color: currentIsWaiting ? waitingText : textMuted,
                 }}
               >
-                {formatElapsed(leadThread.startedAt ?? leadThread.updatedAt, nowMs)}
+                {formatElapsed(currentThread.startedAt ?? currentThread.updatedAt, nowMs)}
               </span>
             </div>
           ) : (
@@ -293,52 +445,84 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         </HudPill>
       )}
 
-      {/* ACT — Pure Cleanmeter Faded-Edge Waveform */}
-      {settings.showSparklinePill && (
+      {/* ACT — Live 2.5-Minute Agent Action Cadence + Actions/Min */}
+      {showActPill && (
         <HudPill
           label="ACT"
           horizontal={isHorizontal}
           compact={compact}
+          ultraCompact={ultraCompact}
           dark={dark}
           pillOpacity={settings.pillOpacity}
           labelFontSize={settings.labelFontSize}
           onClick={handlePillClick}
-          title={`${snapshot.eventsPerMinute} tool/turn updates in the last 60s`}
+          title={`Activity: ${snapshot.eventsPerMinute} agent actions/min (tool calls, edits & turn updates over the last 2.5 min)`}
         >
           <ActivitySparkline
             series={snapshot.activitySeries}
-            width={compact ? 42 : 52}
+            width={compact ? 36 : 46}
             height={compact ? 9 : 10}
-            strokeColor={dark ? "#f4f4f5" : "#0c111d"}
+            strokeColor={
+              snapshot.eventsPerMinute > 0
+                ? dark
+                  ? "#f4f4f5"
+                  : "#18181b"
+                : textMuted
+            }
           />
+          {!compact && (
+            <span
+              className="font-mono-num leading-none"
+              style={{
+                fontSize: Math.max(10, valueSize - 2),
+                color: snapshot.eventsPerMinute > 0 ? textPrimary : textMuted,
+              }}
+            >
+              {snapshot.eventsPerMinute}/m
+            </span>
+          )}
         </HudPill>
       )}
 
-      {/* VM — Remote Cloud Environments */}
-      {settings.showRemoteBadge && remoteEnvs.length > 0 && (
+      {/* VM — Meaningful Remote Environment Connection & Live Workload */}
+      {showVmPill && (
         <HudPill
           label="VM"
           horizontal={isHorizontal}
           compact={compact}
+          ultraCompact={ultraCompact}
           dark={dark}
           pillOpacity={settings.pillOpacity}
           labelFontSize={settings.labelFontSize}
+          highlight={
+            remoteAttention > 0
+              ? "amber"
+              : remoteOnlineCount === 0 && hasRemoteError
+                ? "rose"
+                : "none"
+          }
           onClick={handlePillClick}
-          title={`${remoteOnlineCount}/${remoteEnvs.length} cloud VM(s) reachable · ${remoteWorking} running`}
+          title={vmTooltipLines.join("\n")}
         >
-          <Cloud
-            className="w-3 h-3 shrink-0"
-            strokeWidth={1.6}
-            style={{ color: remoteOnlineCount > 0 ? textPrimary : textMuted }}
+          <span
+            className="h-1.5 w-1.5 rounded-full shrink-0"
+            style={{ backgroundColor: vmStatusColor }}
           />
           <span
             className="font-mono-num font-medium leading-none"
             style={{
-              fontSize: valueSize,
-              color: remoteWorking > 0 ? textPrimary : textMuted,
+              fontSize: Math.max(10.5, valueSize - 1),
+              color:
+                remoteOnlineCount === 0
+                  ? offlineRed
+                  : remoteAttention > 0
+                    ? waitingText
+                    : remoteWorking > 0
+                      ? textPrimary
+                      : textMuted,
             }}
           >
-            {remoteWorking > 0 ? remoteWorking : remoteOnlineCount}
+            {vmDisplayText}
           </span>
         </HudPill>
       )}

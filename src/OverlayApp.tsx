@@ -37,8 +37,13 @@ export const OverlayApp: React.FC = () => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setPopoverOpen(false);
     };
+    const onBlur = () => setPopoverOpen(false);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", onBlur);
+    };
   }, [popoverOpen]);
 
   useEffect(() => {
@@ -65,6 +70,9 @@ export const OverlayApp: React.FC = () => {
     settings.orientation,
     settings.anchor,
     settings.hudPreset,
+    settings.pillFont,
+    settings.labelFontSize,
+    settings.valueFontSize,
     settings.taskbarAutoFit,
     settings.pillShadow,
     taskbarMetrics.availableWidth,

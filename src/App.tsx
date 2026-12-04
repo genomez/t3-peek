@@ -23,7 +23,6 @@ export const App: React.FC = () => {
   const installAvailableUpdate = useMonitorStore((s) => s.installAvailableUpdate);
   const dismissUpdateBanner = useMonitorStore((s) => s.dismissUpdateBanner);
 
-  const [previewBackdrop, setPreviewBackdrop] = useState<"dark" | "light">("dark");
   const [previewPopoverOpen, setPreviewPopoverOpen] = useState(false);
   const [previewScale, setPreviewScale] = useState(1);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -135,10 +134,7 @@ export const App: React.FC = () => {
             <div className="rounded-[14px] border border-[rgba(255,255,255,0.08)] overflow-hidden">
               <div
                 ref={stageRef}
-                className="relative min-h-[112px] flex items-center justify-center px-6 py-8 transition-colors"
-                style={{
-                  backgroundColor: previewBackdrop === "dark" ? "#19191d" : "#e5e5e8",
-                }}
+                className="relative min-h-[112px] flex items-center justify-center px-6 py-8 bg-[#19191d]"
               >
                 <div
                   ref={hudRef}
@@ -159,29 +155,8 @@ export const App: React.FC = () => {
                   />
                 </div>
 
-                {/* Live HUD theme switcher + preview backdrop toggle */}
-                <div className="absolute right-3 bottom-2.5 flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPreviewBackdrop((prev) => (prev === "dark" ? "light" : "dark"))
-                    }
-                    title="Flip preview wallpaper background to check contrast"
-                    className={cn(
-                      "rounded px-1.5 py-0.5 text-[10.5px] font-medium cursor-pointer transition-colors",
-                      previewBackdrop === "dark"
-                        ? "text-white/40 hover:text-white/75"
-                        : "text-black/45 hover:text-black/80",
-                    )}
-                  >
-                    BG: {previewBackdrop}
-                  </button>
-                  <span
-                    className={cn(
-                      "h-2.5 w-px",
-                      previewBackdrop === "dark" ? "bg-white/15" : "bg-black/15",
-                    )}
-                  />
+                {/* Live HUD theme switcher */}
+                <div className="absolute right-3 bottom-2.5 flex items-center gap-1">
                   {(["dark", "light"] as const).map((mode) => (
                     <button
                       key={mode}
@@ -193,12 +168,8 @@ export const App: React.FC = () => {
                       className={cn(
                         "rounded px-1.5 py-0.5 text-[10.5px] font-medium capitalize cursor-pointer transition-colors",
                         settings.themeMode === mode
-                          ? previewBackdrop === "dark"
-                            ? "bg-white/14 text-white"
-                            : "bg-black/12 text-black"
-                          : previewBackdrop === "dark"
-                            ? "text-white/40 hover:text-white/70"
-                            : "text-black/40 hover:text-black/75",
+                          ? "bg-white/14 text-white"
+                          : "text-white/40 hover:text-white/70",
                       )}
                     >
                       {mode}

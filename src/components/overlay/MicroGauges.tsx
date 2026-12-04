@@ -249,6 +249,7 @@ export const ActivitySparkline: React.FC<ActivitySparklineProps> = ({
 
 interface LimitRingProps {
   usedPercent: number;
+  exhausted?: boolean;
   size?: number;
   strokeColor: string;
   trackColor: string;
@@ -256,15 +257,79 @@ interface LimitRingProps {
 
 export const LimitRing: React.FC<LimitRingProps> = ({
   usedPercent,
+  exhausted = false,
   size = 15,
   strokeColor,
   trackColor,
 }) => {
   const pct = Math.max(0, Math.min(100, usedPercent));
-  const visualRatio = pct > 0 ? Math.max(0.06, pct / 100) : 0;
+  const isExhausted = exhausted || pct >= 100;
   const strokeWidth = Math.max(1.9, size * 0.145);
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
+
+  // 100% / Exhausted: distinctive coral-red depleted-bolt badge so it never looks like 0%
+  if (isExhausted) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 16 16"
+        className="shrink-0"
+        aria-hidden="true"
+      >
+        <circle
+          cx="8"
+          cy="8"
+          r="6.75"
+          fill="rgba(239, 68, 68, 0.16)"
+          stroke="#ef4444"
+          strokeWidth="1.45"
+        />
+        <path
+          d="M9.1 3.9L5.4 8.5h2.5l-1 3.6 3.7-4.6H8.1l1-3.6z"
+          fill="#ef4444"
+          opacity="0.35"
+        />
+        <line
+          x1="4.4"
+          y1="4.4"
+          x2="11.6"
+          y2="11.6"
+          stroke="#ef4444"
+          strokeWidth="1.55"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  // 0%: crisp dashed hollow ring — clearly empty / unused
+  if (pct <= 0) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        className="shrink-0 -rotate-90"
+        aria-hidden="true"
+      >
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={trackColor}
+          strokeWidth={Math.max(1.5, strokeWidth * 0.85)}
+          strokeDasharray="2.2 2.2"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  // 1%..99%: smooth colored progress arc capped cleanly below full loop
+  const visualRatio = Math.max(0.08, Math.min(0.94, pct / 100));
   const dashOffset = circumference * (1 - visualRatio);
 
   return (
@@ -283,22 +348,100 @@ export const LimitRing: React.FC<LimitRingProps> = ({
         stroke={trackColor}
         strokeWidth={strokeWidth}
       />
-      {visualRatio > 0 && (
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-          style={{
-            transition: "stroke-dashoffset 220ms var(--ease-out), stroke 180ms ease",
-          }}
-        />
-      )}
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        fill="none"
+        stroke={strokeColor}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={dashOffset}
+        style={{
+          transition: "stroke-dashoffset 220ms var(--ease-out), stroke 180ms ease",
+        }}
+      />
     </svg>
+  );
+};
+
+interface LimitBarProps {
+  usedPercent: number;
+  exhausted?: boolean;
+  width?: number;
+  height?: number;
+  fillColor: string;
+  trackColor: string;
+}
+
+export const LimitBar: React.FC<LimitBarProps> = ({
+  usedPercent,
+  exhausted = false,
+  width = 22,
+  height = 5,
+  fillColor,
+  trackColor,
+}) => {
+  const pct = Math.max(0, Math.min(100, usedPercent));
+  const isExhausted = exhausted || pct >= 100;
+
+  if (isExhausted) {
+    return (
+      <span className="inline-flex items-center gap-1 shrink-0" aria-hidden="true">
+        <svg width={13} height={13} viewBox="0 0 16 16" className="shrink-0">
+          <circle
+            cx="8"
+            cy="8"
+            r="6.75"
+            fill="rgba(239, 68, 68, 0.16)"
+            stroke="#ef4444"
+            strokeWidth="1.45"
+          />
+          <line
+            x1="4.4"
+            y1="4.4"
+            x2="11.6"
+            y2="11.6"
+            stroke="#ef4444"
+            strokeWidth="1.55"
+            strokeLinecap="round"
+          />
+        </svg>
+      </span>
+    );
+  }
+
+  if (pct <= 0) {
+    return (
+      <div
+        className="shrink-0 rounded-full"
+        style={{
+          width,
+          height,
+          border: `1px dashed ${trackColor}`,
+          backgroundColor: "transparent",
+        }}
+        aria-hidden="true"
+      />
+    );
+  }
+
+  const visualPct = Math.max(12, Math.min(96, Math.round(pct)));
+  return (
+    <div
+      className="shrink-0 overflow-hidden rounded-full"
+      style={{ width, height, backgroundColor: trackColor }}
+      aria-hidden="true"
+    >
+      <div
+        className="h-full rounded-full"
+        style={{
+          width: `${visualPct}%`,
+          backgroundColor: fillColor,
+          transition: "width 220ms var(--ease-out), background-color 180ms ease",
+        }}
+      />
+    </div>
   );
 };

@@ -211,7 +211,8 @@
 }
 
 .title-marquee-active {
-  display: inline-block;
+  display: block;
+  width: max-content;
   white-space: nowrap;
   will-change: transform;
   animation: title-marquee-pan var(--marquee-duration, 7s) linear infinite;

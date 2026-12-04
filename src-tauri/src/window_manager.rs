@@ -380,17 +380,32 @@ fn configure_win32_overlay_styles(win: &WebviewWindow, no_activate: bool) {
     use std::mem::size_of;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWA_COLOR_NONE,
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW,
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_BORDER,
+        WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
+        WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
     };
 
     if let Ok(raw_hwnd) = win.hwnd() {
         let hwnd = HWND(raw_hwnd.0);
         unsafe {
+            // Strip any caption/border/frame bits so Windows NEVER paints a Classic titlebar on Alt+Tab
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            let frame_bits = (WS_CAPTION.0
+                | WS_THICKFRAME.0
+                | WS_BORDER.0
+                | WS_SYSMENU.0
+                | WS_MINIMIZEBOX.0
+                | WS_MAXIMIZEBOX.0) as isize;
+            let next_win_style = (style & !frame_bits) | (WS_POPUP.0 as isize);
+            if next_win_style != style {
+                SetWindowLongPtrW(hwnd, GWL_STYLE, next_win_style);
+            }
+
             let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let mut next_style =
                 (ex_style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize);
@@ -401,14 +416,18 @@ fn configure_win32_overlay_styles(win: &WebviewWindow, no_activate: bool) {
             }
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_style);
 
-            // Strip Windows 11 DWM rectangular border, corner rounding, and non-client shadow
-            let ncrp = DWMNCRP_DISABLED.0 as u32;
-            let _ = DwmSetWindowAttribute(
+            // Commit style changes without activating; never disable DWM NC policy (which triggers Win7 GDI fallback)
+            let _ = SetWindowPos(
                 hwnd,
-                DWMWA_NCRENDERING_POLICY,
-                &ncrp as *const u32 as *const c_void,
-                size_of::<u32>() as u32,
+                HWND::default(),
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
             );
+
+            // Disable Win11 automatic corner rounding and border outline on the transparent window
             let corner = DWMWCP_DONOTROUND.0 as u32;
             let _ = DwmSetWindowAttribute(
                 hwnd,

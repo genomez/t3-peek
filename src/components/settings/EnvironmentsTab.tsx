@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { LimitRing } from "@/components/overlay/MicroGauges";
 import { SettingRow, SettingsGroup, ToggleSwitch } from "@/components/ui/Controls";
 import { discoverLinkedEnvironmentsIpc, testRemoteVmIpc } from "@/lib/tauri";
 import type { RemoteTestResult, RemoteVmConfig } from "@/lib/types";
@@ -125,6 +126,78 @@ export const EnvironmentsTab: React.FC = () => {
           </button>
         </div>
       </SettingsGroup>
+
+      {/* Configured T3 Code Providers & Rolling Limits */}
+      {snapshot.providerLimits && snapshot.providerLimits.length > 0 && (
+        <SettingsGroup
+          title="Configured providers"
+          action={
+            <span className="text-[11.5px] text-[#71717a]">
+              Click HUD rings to toggle 5h / 7d
+            </span>
+          }
+        >
+          {snapshot.providerLimits.map((prov) => (
+            <div
+              key={prov.id}
+              className="px-5 py-3.5 flex items-center justify-between gap-4"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="h-2 w-2 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: prov.quotaReached ? "#ef4444" : prov.accentColor,
+                    }}
+                  />
+                  <span className="text-[13.5px] font-medium text-[#f4f4f5] truncate">
+                    {prov.label}
+                  </span>
+                  <span className="font-mono-num text-[11px] text-[#71717a]">
+                    {prov.shortLabel}
+                  </span>
+                </div>
+                {prov.windows[0] && (
+                  <div className="text-[12px] text-[#71717a] mt-1 truncate">
+                    {prov.windows[0].detail}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3.5 shrink-0">
+                {prov.windows.map((win) => {
+                  const ringColor =
+                    prov.quotaReached || win.usedPercent >= 90
+                      ? "#ef4444"
+                      : win.usedPercent >= 70
+                        ? "#eab308"
+                        : prov.accentColor;
+                  return (
+                    <div
+                      key={win.id}
+                      title={win.detail}
+                      className="flex items-center gap-1.5"
+                    >
+                      <LimitRing
+                        usedPercent={win.usedPercent}
+                        size={16}
+                        strokeColor={ringColor}
+                        trackColor="rgba(255,255,255,0.12)"
+                      />
+                      <span className="font-mono-num text-[11.5px] text-[#a1a1aa]">
+                        {win.label}
+                      </span>
+                      <span className="font-mono-num text-[12px] font-medium text-[#f4f4f5]">
+                        {Math.round(win.usedPercent)}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </SettingsGroup>
+      )}
 
       {/* Linked T3 Environments */}
       <SettingsGroup

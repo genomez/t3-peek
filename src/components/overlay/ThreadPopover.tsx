@@ -32,11 +32,14 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
   const [filter, setFilter] = useState<FilterTab>("all");
   const dark = settings.themeMode === "dark";
 
+  const remoteEnvs = useMemo(
+    () => snapshot.environments.filter((e) => e.kind !== "local"),
+    [snapshot.environments],
+  );
+
   const hasRemote = useMemo(
-    () =>
-      snapshot.threads.some((t) => t.isRemote) ||
-      snapshot.environments.some((e) => e.kind !== "local"),
-    [snapshot.environments, snapshot.threads],
+    () => snapshot.threads.some((t) => t.isRemote) || remoteEnvs.length > 0,
+    [remoteEnvs.length, snapshot.threads],
   );
 
   const visibleThreads = useMemo(() => {
@@ -137,13 +140,75 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
 
       {/* Clean Thread Rows */}
       <div className="max-h-[288px] overflow-y-auto py-1">
+        {filter === "cloud" && remoteEnvs.length > 0 && (
+          <div
+            className="px-4 py-2 space-y-1.5"
+            style={{ borderBottom: `1px solid ${borderCol}` }}
+          >
+            {remoteEnvs.map((env) => {
+              const online = env.status === "online" || env.status === "reachable";
+              const statusLabel = !online
+                ? env.status === "error"
+                  ? "Error"
+                  : "Offline"
+                : env.attentionCount > 0
+                  ? `${env.attentionCount} waiting`
+                  : env.workingCount > 0
+                    ? `${env.workingCount} running`
+                    : env.kind === "ssh_vm"
+                      ? "Connected · Idle"
+                      : "Connected";
+              return (
+                <div
+                  key={env.id}
+                  className="flex items-center justify-between gap-2 text-[11.5px]"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: !online
+                          ? "#ef4444"
+                          : env.attentionCount > 0
+                            ? "#eab308"
+                            : "#22c55e",
+                      }}
+                    />
+                    <span className="font-medium truncate" style={{ color: textPrimary }}>
+                      {env.label}
+                    </span>
+                  </div>
+                  <span
+                    className="font-mono-num shrink-0"
+                    style={{
+                      color: !online
+                        ? "#ef4444"
+                        : env.attentionCount > 0
+                          ? dark
+                            ? "#facc15"
+                            : "#b45309"
+                          : env.workingCount > 0
+                            ? "#22c55e"
+                            : textMuted,
+                    }}
+                  >
+                    {statusLabel}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {visibleThreads.length === 0 ? (
-          <div className="py-10 text-center text-[12.5px]" style={{ color: textMuted }}>
+          <div className="py-8 px-4 text-center text-[12px]" style={{ color: textMuted }}>
             {filter === "waiting"
               ? "Nothing waiting for input"
               : filter === "active"
                 ? "No active threads"
-                : "No recent threads"}
+                : filter === "cloud"
+                  ? "No remote VM threads polled yet — add SSH in Sources to see live VM threads"
+                  : "No recent threads"}
           </div>
         ) : (
           visibleThreads.map((t) => {
@@ -156,7 +221,6 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
               t.projectTitle,
               t.branch,
               model,
-              t.activeSubagents > 0 ? `${t.activeSubagents} sub` : null,
               t.isRemote ? t.environmentLabel : null,
             ].filter(Boolean);
 

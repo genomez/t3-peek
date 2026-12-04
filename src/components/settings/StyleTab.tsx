@@ -32,7 +32,6 @@ export const StyleTab: React.FC = () => {
   const taskbarMetrics = useMonitorStore((s) => s.taskbarMetrics);
   const platform = useMonitorStore((s) => s.platform);
   const updateSettings = useMonitorStore((s) => s.updateSettings);
-  const applyPreset = useMonitorStore((s) => s.applyPreset);
 
   const isTaskbar = settings.placementMode === "taskbar";
 
@@ -42,11 +41,6 @@ export const StyleTab: React.FC = () => {
       <SettingsGroup title="Placement">
         <SettingRow
           label={platform === "macos" ? "Dock below menu bar" : "Dock inside Windows taskbar"}
-          hint={
-            platform === "macos"
-              ? "Compact capsule pinned right below the menu bar"
-              : "Compact 36px capsule nestled beside your system tray"
-          }
           control={
             <ToggleSwitch
               checked={isTaskbar}
@@ -64,8 +58,8 @@ export const StyleTab: React.FC = () => {
               label="Auto-fit taskbar space"
               hint={
                 taskbarMetrics.detected
-                  ? `~${taskbarMetrics.availableWidth}px free in slot — shrinks when idle and trims wide modules on tight taskbars`
-                  : "Automatically trims wide modules and shrinks when idle to save taskbar space"
+                  ? `~${taskbarMetrics.availableWidth}px available`
+                  : undefined
               }
               control={
                 <ToggleSwitch
@@ -75,21 +69,6 @@ export const StyleTab: React.FC = () => {
                 />
               }
             />
-
-            {settings.hudPreset !== "essential" && (
-              <div className="px-4 py-2.5 flex items-center justify-between gap-3 bg-[#131316]">
-                <span className="text-[12px] text-[#a1a1aa]">
-                  Tight on taskbar space? Use the compact Essential preset.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void applyPreset("essential")}
-                  className="pressable shrink-0 rounded-md bg-[#27272a] hover:bg-[#323236] px-2.5 py-1 text-[11.5px] font-medium text-[#f4f4f5] cursor-pointer"
-                >
-                  Use Essential
-                </button>
-              </div>
-            )}
 
             <div className="px-4 py-3.5 space-y-4">
               <div className="flex items-center justify-between gap-4">
@@ -282,56 +261,51 @@ export const StyleTab: React.FC = () => {
             })}
           </div>
 
-          <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-3">
-              {(
-                [
-                  ["ring", "Ring"],
-                  ["bar", "Bar"],
-                ] as [GaugeStyle, string][]
-              ).map(([style, label]) => {
-                const effectiveStyle = settings.gaugeStyle === "bar" ? "bar" : "ring";
-                const selected = effectiveStyle === style;
-                return (
-                  <button
-                    key={style}
-                    type="button"
-                    onClick={() => void updateSettings({ gaugeStyle: style })}
-                    className={cn(
-                      "pressable flex items-center justify-center gap-2.5 rounded-[10px] bg-[#1c1c20] py-2.5 px-3 cursor-pointer",
-                      selected
-                        ? "ring-[1.5px] ring-[#f4f4f5] text-[#f4f4f5]"
-                        : "ring-1 ring-[rgba(255,255,255,0.08)] text-[#a1a1aa] hover:text-[#f4f4f5]",
-                    )}
-                  >
-                    {style === "ring" ? (
-                      <ProgressRing
-                        runningCount={2}
-                        waitingCount={1}
-                        size={15}
-                        runningColor="#22c55e"
-                        waitingColor="#eab308"
-                        trackColor="rgba(255,255,255,0.14)"
-                      />
-                    ) : (
-                      <ProgressBar
-                        runningCount={2}
-                        waitingCount={1}
-                        width={24}
-                        height={4}
-                        runningColor="#22c55e"
-                        waitingColor="#eab308"
-                        trackColor="rgba(255,255,255,0.14)"
-                      />
-                    )}
-                    <span className="text-[13px] font-medium">{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-[11.5px] text-[#71717a] leading-relaxed">
-              Applies to both RUN threads and LIM provider gauges — dashed when empty (0%), slashed badge when exhausted.
-            </p>
+          <div className="grid grid-cols-2 gap-3">
+            {(
+              [
+                ["ring", "Ring"],
+                ["bar", "Bar"],
+              ] as [GaugeStyle, string][]
+            ).map(([style, label]) => {
+              const effectiveStyle = settings.gaugeStyle === "bar" ? "bar" : "ring";
+              const selected = effectiveStyle === style;
+              return (
+                <button
+                  key={style}
+                  type="button"
+                  onClick={() => void updateSettings({ gaugeStyle: style })}
+                  className={cn(
+                    "pressable flex items-center justify-center gap-2.5 rounded-[10px] bg-[#1c1c20] py-2.5 px-3 cursor-pointer",
+                    selected
+                      ? "ring-[1.5px] ring-[#f4f4f5] text-[#f4f4f5]"
+                      : "ring-1 ring-[rgba(255,255,255,0.08)] text-[#a1a1aa] hover:text-[#f4f4f5]",
+                  )}
+                >
+                  {style === "ring" ? (
+                    <ProgressRing
+                      runningCount={2}
+                      waitingCount={1}
+                      size={15}
+                      runningColor="#22c55e"
+                      waitingColor="#eab308"
+                      trackColor="rgba(255,255,255,0.14)"
+                    />
+                  ) : (
+                    <ProgressBar
+                      runningCount={2}
+                      waitingCount={1}
+                      width={24}
+                      height={4}
+                      runningColor="#22c55e"
+                      waitingColor="#eab308"
+                      trackColor="rgba(255,255,255,0.14)"
+                    />
+                  )}
+                  <span className="text-[13px] font-medium">{label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -354,7 +328,7 @@ export const StyleTab: React.FC = () => {
 
         <SettingRow
           label="Drop shadow"
-          hint="Subtle pill-shaped shadow behind floating HUD (disabled when docked)"
+          hint="Floating HUD only"
           control={
             <ToggleSwitch
               checked={settings.pillShadow}
@@ -366,7 +340,6 @@ export const StyleTab: React.FC = () => {
 
         <SettingRow
           label="Backdrop blur"
-          hint="Frosted translucency on the thread drawer and preview"
           control={
             <ToggleSwitch
               checked={settings.backdropBlur}
@@ -378,7 +351,7 @@ export const StyleTab: React.FC = () => {
 
         <SettingRow
           label="Click-through lock"
-          hint="Pass mouse clicks straight through the HUD"
+          hint="Clicks pass through the HUD"
           control={
             <ToggleSwitch
               checked={settings.clickThroughLocked}
@@ -389,13 +362,10 @@ export const StyleTab: React.FC = () => {
         />
       </SettingsGroup>
 
-      {/* Typography — Bundled Fonts + Label/Value Sizing */}
+      {/* Typography */}
       <SettingsGroup title="Typography">
         <div className="px-5 py-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[13.5px] font-medium text-[#f4f4f5]">Pill typeface</span>
-            <span className="text-[11.5px] text-[#71717a]">Bundled offline</span>
-          </div>
+          <span className="block text-[13.5px] font-medium text-[#f4f4f5]">Pill typeface</span>
           <div className="grid grid-cols-3 gap-2.5">
             {(Object.keys(PILL_FONT_STACKS) as PillFont[]).map((fontKey) => {
               const meta = PILL_FONT_STACKS[fontKey];

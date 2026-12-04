@@ -1,7 +1,13 @@
 import React from "react";
 import { ProgressBar, ProgressRing } from "@/components/overlay/MicroGauges";
 import { RangeSlider, SettingRow, SettingsGroup, ToggleSwitch } from "@/components/ui/Controls";
-import type { GaugeStyle, ScreenAnchor, TaskbarSide } from "@/lib/types";
+import {
+  PILL_FONT_STACKS,
+  type GaugeStyle,
+  type PillFont,
+  type ScreenAnchor,
+  type TaskbarSide,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useMonitorStore } from "@/stores/monitor-store";
 
@@ -31,7 +37,7 @@ export const StyleTab: React.FC = () => {
   const isTaskbar = settings.placementMode === "taskbar";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* Placement & Position */}
       <SettingsGroup title="Placement">
         <SettingRow
@@ -241,8 +247,8 @@ export const StyleTab: React.FC = () => {
 
       {/* Theme & Gauge */}
       <SettingsGroup title="Style">
-        <div className="px-4 py-3.5 space-y-4">
-          <div className="grid grid-cols-2 gap-2.5">
+        <div className="px-5 py-4 space-y-4">
+          <div className="grid grid-cols-2 gap-3">
             {(
               [
                 ["dark", "Dark"],
@@ -256,13 +262,13 @@ export const StyleTab: React.FC = () => {
                   type="button"
                   onClick={() => void updateSettings({ themeMode: mode })}
                   className={cn(
-                    "pressable flex items-center justify-between rounded-[9px] bg-[#1c1c20] px-3 py-2.5 cursor-pointer",
+                    "pressable flex items-center justify-between rounded-[10px] bg-[#1c1c20] px-3.5 py-2.5 cursor-pointer",
                     selected
                       ? "ring-[1.5px] ring-[#f4f4f5] text-[#f4f4f5]"
                       : "ring-1 ring-[rgba(255,255,255,0.08)] text-[#a1a1aa] hover:text-[#f4f4f5]",
                   )}
                 >
-                  <span className="text-[12.5px] font-medium">{label}</span>
+                  <span className="text-[13px] font-medium">{label}</span>
                   <span
                     className={cn(
                       "h-4 w-8 rounded-full border",
@@ -277,7 +283,7 @@ export const StyleTab: React.FC = () => {
           </div>
 
           <div className="space-y-2">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2.5">
               {(
                 [
                   ["ring", "Ring"],
@@ -292,7 +298,7 @@ export const StyleTab: React.FC = () => {
                     type="button"
                     onClick={() => void updateSettings({ gaugeStyle: style })}
                     className={cn(
-                      "pressable flex items-center justify-center gap-2 rounded-[9px] bg-[#1c1c20] py-2.5 px-2 cursor-pointer",
+                      "pressable flex items-center justify-center gap-2 rounded-[10px] bg-[#1c1c20] py-2.5 px-2.5 cursor-pointer",
                       selected
                         ? "ring-[1.5px] ring-[#f4f4f5] text-[#f4f4f5]"
                         : "ring-1 ring-[rgba(255,255,255,0.08)] text-[#a1a1aa] hover:text-[#f4f4f5]",
@@ -322,69 +328,32 @@ export const StyleTab: React.FC = () => {
                     {style === "minimal" && (
                       <span className="h-2 w-2 rounded-full bg-[#22c55e] shrink-0" />
                     )}
-                    <span className="text-[12px] font-medium">{label}</span>
+                    <span className="text-[12.5px] font-medium">{label}</span>
                   </button>
                 );
               })}
             </div>
-            <p className="text-[11.5px] text-[#71717a] leading-snug">
+            <p className="text-[11.5px] text-[#71717a] leading-relaxed">
               Each segment represents 1 active thread — green for running, amber for waiting.
             </p>
           </div>
         </div>
 
-        <div className="px-4 py-3 space-y-3">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[13px]">
-              <span className="font-medium text-[#f4f4f5]">Pill opacity</span>
-              <span className="font-mono-num text-[12px] text-[#a1a1aa]">
-                {Math.round(settings.pillOpacity * 100)}%
-              </span>
-            </div>
-            <RangeSlider
-              value={Math.round(settings.pillOpacity * 100)}
-              min={15}
-              max={95}
-              step={5}
-              onValueChange={(v) => void updateSettings({ pillOpacity: v / 100 })}
-              ariaLabel="Pill opacity"
-            />
+        <div className="px-5 py-4 space-y-2">
+          <div className="flex items-center justify-between text-[13.5px]">
+            <span className="font-medium text-[#f4f4f5]">Pill opacity</span>
+            <span className="font-mono-num text-[12px] text-[#a1a1aa]">
+              {Math.round(settings.pillOpacity * 100)}%
+            </span>
           </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[12.5px]">
-                <span className="font-medium text-[#d4d4d8]">Label size</span>
-                <span className="font-mono-num text-[11.5px] text-[#71717a]">
-                  {settings.labelFontSize}px
-                </span>
-              </div>
-              <RangeSlider
-                value={settings.labelFontSize}
-                min={9}
-                max={15}
-                step={1}
-                onValueChange={(v) => void updateSettings({ labelFontSize: v })}
-                ariaLabel="Label size"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[12.5px]">
-                <span className="font-medium text-[#d4d4d8]">Value size</span>
-                <span className="font-mono-num text-[11.5px] text-[#71717a]">
-                  {settings.valueFontSize}px
-                </span>
-              </div>
-              <RangeSlider
-                value={settings.valueFontSize}
-                min={11}
-                max={20}
-                step={1}
-                onValueChange={(v) => void updateSettings({ valueFontSize: v })}
-                ariaLabel="Value size"
-              />
-            </div>
-          </div>
+          <RangeSlider
+            value={Math.round(settings.pillOpacity * 100)}
+            min={15}
+            max={95}
+            step={5}
+            onValueChange={(v) => void updateSettings({ pillOpacity: v / 100 })}
+            ariaLabel="Pill opacity"
+          />
         </div>
 
         <SettingRow
@@ -422,6 +391,83 @@ export const StyleTab: React.FC = () => {
             />
           }
         />
+      </SettingsGroup>
+
+      {/* Typography — Bundled Fonts + Label/Value Sizing */}
+      <SettingsGroup title="Typography">
+        <div className="px-5 py-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[13.5px] font-medium text-[#f4f4f5]">Pill typeface</span>
+            <span className="text-[11.5px] text-[#71717a]">Bundled offline</span>
+          </div>
+          <div className="grid grid-cols-3 gap-2.5">
+            {(Object.keys(PILL_FONT_STACKS) as PillFont[]).map((fontKey) => {
+              const meta = PILL_FONT_STACKS[fontKey];
+              const selected = settings.pillFont === fontKey;
+              return (
+                <button
+                  key={fontKey}
+                  type="button"
+                  onClick={() => void updateSettings({ pillFont: fontKey })}
+                  className={cn(
+                    "pressable flex flex-col items-start rounded-[10px] bg-[#1c1c20] px-3 py-2.5 text-left cursor-pointer",
+                    selected
+                      ? "ring-[1.5px] ring-[#f4f4f5] text-[#f4f4f5]"
+                      : "ring-1 ring-[rgba(255,255,255,0.08)] text-[#a1a1aa] hover:text-[#f4f4f5] hover:ring-[rgba(255,255,255,0.16)]",
+                  )}
+                >
+                  <span
+                    className="text-[13px] font-medium leading-tight truncate w-full"
+                    style={{ fontFamily: meta.family }}
+                  >
+                    {meta.label}
+                  </span>
+                  <span
+                    className="text-[10.5px] text-[#71717a] mt-0.5 tabular-nums"
+                    style={{ fontFamily: meta.family }}
+                  >
+                    RUN 2 · NOW
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="px-5 py-4 grid grid-cols-2 gap-6">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[13px]">
+              <span className="font-medium text-[#e4e4e7]">Label size</span>
+              <span className="font-mono-num text-[12px] text-[#a1a1aa]">
+                {settings.labelFontSize}px
+              </span>
+            </div>
+            <RangeSlider
+              value={settings.labelFontSize}
+              min={9}
+              max={15}
+              step={1}
+              onValueChange={(v) => void updateSettings({ labelFontSize: v })}
+              ariaLabel="Label size"
+            />
+          </div>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[13px]">
+              <span className="font-medium text-[#e4e4e7]">Value size</span>
+              <span className="font-mono-num text-[12px] text-[#a1a1aa]">
+                {settings.valueFontSize}px
+              </span>
+            </div>
+            <RangeSlider
+              value={settings.valueFontSize}
+              min={11}
+              max={20}
+              step={1}
+              onValueChange={(v) => void updateSettings({ valueFontSize: v })}
+              ariaLabel="Value size"
+            />
+          </div>
+        </div>
       </SettingsGroup>
     </div>
   );

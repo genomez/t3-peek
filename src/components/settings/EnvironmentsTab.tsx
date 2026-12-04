@@ -180,6 +180,7 @@ export const EnvironmentsTab: React.FC = () => {
                     >
                       <LimitRing
                         usedPercent={win.usedPercent}
+                        exhausted={prov.quotaReached || win.usedPercent >= 100}
                         size={16}
                         strokeColor={ringColor}
                         trackColor="rgba(255,255,255,0.12)"

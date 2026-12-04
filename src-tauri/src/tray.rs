@@ -27,7 +27,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
         None::<&str>,
     )?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit T3 Hearth", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit T3 Peek", true, None::<&str>)?;
 
     let menu = Menu::with_items(
         app,
@@ -43,7 +43,7 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
-        .tooltip("T3 Hearth — Warming up...")
+        .tooltip("T3 Peek — Starting...")
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open_settings" => show_settings_window(app),
@@ -78,20 +78,20 @@ pub fn update_tray_status(app: &AppHandle, snapshot: &MonitorSnapshot) {
     };
 
     let status_line = if !snapshot.server_online {
-        "T3 Hearth — T3 Code Offline".to_string()
+        "T3 Peek — T3 Code Offline".to_string()
     } else if snapshot.attention_count > 0 {
         format!(
-            "T3 Hearth — {} running · {} waiting for you",
+            "T3 Peek — {} running · {} waiting for you",
             snapshot.working_count, snapshot.attention_count
         )
     } else if snapshot.working_count > 0 {
         format!(
-            "T3 Hearth — {} running · {}/min actions",
+            "T3 Peek — {} running · {}/min actions",
             snapshot.working_count, snapshot.events_per_minute
         )
     } else {
         format!(
-            "T3 Hearth — Idle ({} finished today)",
+            "T3 Peek — Idle ({} finished today)",
             snapshot.completed_today_count
         )
     };

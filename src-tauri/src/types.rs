@@ -139,12 +139,26 @@ pub enum HudPreset {
     Custom,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PillFont {
+    Instrument,
+    DmSans,
+    Jakarta,
+    Inter,
+    SfPro,
+}
+
 fn default_gauge_style() -> GaugeStyle {
     GaugeStyle::Ring
 }
 
 fn default_hud_preset() -> HudPreset {
     HudPreset::Standard
+}
+
+fn default_pill_font() -> PillFont {
+    PillFont::Instrument
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -205,12 +219,18 @@ pub struct MonitorSettings {
     pub gauge_style: GaugeStyle,
     #[serde(default = "default_hud_preset")]
     pub hud_preset: HudPreset,
+    #[serde(default = "default_pill_font")]
+    pub pill_font: PillFont,
     pub pill_opacity: f64,
     pub backdrop_blur: bool,
     #[serde(default = "default_true")]
     pub pill_shadow: bool,
     #[serde(default = "default_true")]
     pub taskbar_auto_fit: bool,
+    #[serde(default)]
+    pub scroll_thread_title: bool,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
     pub label_font_size: u32,
     pub value_font_size: u32,
     pub show_working_pill: bool,
@@ -248,10 +268,13 @@ impl Default for MonitorSettings {
             theme_mode: ThemeMode::Dark,
             gauge_style: GaugeStyle::Ring,
             hud_preset: HudPreset::Standard,
+            pill_font: PillFont::Instrument,
             pill_opacity: 0.42,
             backdrop_blur: true,
             pill_shadow: true,
             taskbar_auto_fit: true,
+            scroll_thread_title: false,
+            auto_check_updates: true,
             label_font_size: 11,
             value_font_size: 13,
             show_working_pill: true,

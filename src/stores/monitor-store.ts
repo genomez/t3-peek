@@ -5,6 +5,7 @@ import {
   fetchMonitors,
   fetchSettings,
   fetchSnapshot,
+  fetchTaskbarMetrics,
   getAppVersionIpc,
   getPlatformIpc,
   listenAlerts,
@@ -17,23 +18,28 @@ import {
   DEFAULT_SETTINGS,
   type AlertEvent,
   type DisplayMonitorInfo,
+  type HudPreset,
   type MonitorSettings,
   type MonitorSnapshot,
+  type TaskbarMetrics,
 } from "@/lib/types";
 
 interface MonitorStoreState {
   snapshot: MonitorSnapshot;
   settings: MonitorSettings;
   monitors: DisplayMonitorInfo[];
+  taskbarMetrics: TaskbarMetrics;
   recentAlert: AlertEvent | null;
   appVersion: string;
   platform: string;
   hydrated: boolean;
   init: (options?: { playSounds?: boolean }) => Promise<() => void>;
   updateSettings: (patch: Partial<MonitorSettings>) => Promise<void>;
+  applyPreset: (preset: Exclude<HudPreset, "custom">) => Promise<void>;
   replaceSettings: (next: MonitorSettings) => Promise<void>;
   resetSettings: () => Promise<void>;
   refreshMonitors: () => Promise<void>;
+  refreshTaskbarMetrics: () => Promise<void>;
   clearRecentAlert: () => void;
 }
 
@@ -43,16 +49,18 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
   snapshot: createPreviewSnapshot(),
   settings: DEFAULT_SETTINGS,
   monitors: [],
+  taskbarMetrics: { availableWidth: 320, taskbarHeight: 44, detected: false },
   recentAlert: null,
   appVersion: "0.1.0",
   platform: "windows",
   hydrated: false,
 
   init: async (options) => {
-    const [snapshot, settings, monitors, appVersion, platform] = await Promise.all([
+    const [snapshot, settings, monitors, taskbarMetrics, appVersion, platform] = await Promise.all([
       fetchSnapshot(),
       fetchSettings(),
       fetchMonitors(),
+      fetchTaskbarMetrics(),
       getAppVersionIpc(),
       getPlatformIpc(),
     ]);
@@ -61,6 +69,7 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
       snapshot,
       settings,
       monitors,
+      taskbarMetrics,
       appVersion,
       platform,
       hydrated: true,
@@ -72,6 +81,9 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
 
     const unlistenSettings = await listenSettings((nextSettings) => {
       set({ settings: nextSettings });
+      if (nextSettings.placementMode === "taskbar") {
+        void fetchTaskbarMetrics().then((tm) => set({ taskbarMetrics: tm }));
+      }
     });
 
     const unlistenAlerts = await listenAlerts((alert) => {
@@ -106,6 +118,39 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
     set({ settings: merged });
     const saved = await saveSettingsIpc(merged);
     set({ settings: saved });
+    if (
+      patch.placementMode !== undefined ||
+      patch.taskbarSide !== undefined ||
+      patch.taskbarOffsetX !== undefined ||
+      patch.monitorIndex !== undefined
+    ) {
+      const tm = await fetchTaskbarMetrics();
+      set({ taskbarMetrics: tm });
+    }
+  },
+
+  applyPreset: async (preset) => {
+    const patch: Partial<MonitorSettings> =
+      preset === "essential"
+        ? {
+            hudPreset: "essential",
+            showWorkingPill: true,
+            showAttentionPill: true,
+            showSubagentsPill: false,
+            showTickerPill: true,
+            showSparklinePill: false,
+            showRemoteBadge: true,
+          }
+        : {
+            hudPreset: "standard",
+            showWorkingPill: true,
+            showAttentionPill: true,
+            showSubagentsPill: false,
+            showTickerPill: true,
+            showSparklinePill: true,
+            showRemoteBadge: true,
+          };
+    await get().updateSettings(patch);
   },
 
   replaceSettings: async (next) => {
@@ -122,6 +167,11 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
   refreshMonitors: async () => {
     const monitors = await fetchMonitors();
     set({ monitors });
+  },
+
+  refreshTaskbarMetrics: async () => {
+    const taskbarMetrics = await fetchTaskbarMetrics();
+    set({ taskbarMetrics });
   },
 
   clearRecentAlert: () => set({ recentAlert: null }),

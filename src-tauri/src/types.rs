@@ -16,6 +16,8 @@ pub struct MonitorSnapshot {
     pub failed_recent_count: usize,
     pub threads: Vec<ThreadSummary>,
     pub environments: Vec<EnvironmentSummary>,
+    #[serde(default)]
+    pub provider_limits: Vec<ProviderLimitSummary>,
     pub activity_series: Vec<u32>,
     pub events_per_minute: u32,
 }
@@ -36,10 +38,34 @@ impl Default for MonitorSnapshot {
             failed_recent_count: 0,
             threads: Vec::new(),
             environments: Vec::new(),
+            provider_limits: Vec::new(),
             activity_series: vec![0; 30],
             events_per_minute: 0,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderLimitWindow {
+    pub id: String,
+    pub label: String,
+    pub used_percent: f64,
+    pub resets_at: Option<String>,
+    pub is_exact: bool,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderLimitSummary {
+    pub id: String,
+    pub driver: String,
+    pub label: String,
+    pub short_label: String,
+    pub accent_color: String,
+    pub quota_reached: bool,
+    pub windows: Vec<ProviderLimitWindow>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -234,12 +260,15 @@ pub struct MonitorSettings {
     pub label_font_size: u32,
     pub value_font_size: u32,
     pub show_working_pill: bool,
+    #[serde(default)]
     pub show_attention_pill: bool,
     #[serde(default)]
     pub show_subagents_pill: bool,
     pub show_ticker_pill: bool,
     pub show_sparkline_pill: bool,
     pub show_remote_badge: bool,
+    #[serde(default = "default_true")]
+    pub show_provider_limits: bool,
     pub polling_interval_ms: u64,
     pub t3_data_dir_override: Option<String>,
     pub include_linked_environments: bool,
@@ -278,11 +307,12 @@ impl Default for MonitorSettings {
             label_font_size: 11,
             value_font_size: 13,
             show_working_pill: true,
-            show_attention_pill: true,
+            show_attention_pill: false,
             show_subagents_pill: false,
             show_ticker_pill: true,
             show_sparkline_pill: true,
             show_remote_badge: true,
+            show_provider_limits: true,
             polling_interval_ms: 1000,
             t3_data_dir_override: None,
             include_linked_environments: true,

@@ -185,22 +185,24 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
             labelFontSize: 10,
             valueFontSize: 12,
             showWorkingPill: true,
-            showAttentionPill: true,
+            showAttentionPill: false,
             showSubagentsPill: false,
             showTickerPill: true,
             showSparklinePill: false,
             showRemoteBadge: true,
+            showProviderLimits: false,
           }
         : {
             hudPreset: "standard",
             labelFontSize: 11,
             valueFontSize: 13,
             showWorkingPill: true,
-            showAttentionPill: true,
+            showAttentionPill: false,
             showSubagentsPill: false,
             showTickerPill: true,
             showSparklinePill: true,
             showRemoteBadge: true,
+            showProviderLimits: true,
           };
     await get().updateSettings(patch);
   },

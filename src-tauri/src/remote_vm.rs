@@ -356,7 +356,8 @@ if "orchestration_v2_projection_runs" in tables:
 threads = []
 if "orchestration_v2_projection_threads" in tables:
     has_p = "projection_projects" in tables
-    q = "SELECT t.thread_id, t.project_id, COALESCE(p.title,\"Workspace\") pt, p.workspace_root wr, t.title, t.default_provider, t.updated_at, t.payload_json FROM orchestration_v2_projection_threads t LEFT JOIN projection_projects p ON p.project_id=t.project_id WHERE t.deleted_at IS NULL AND t.archived_at IS NULL ORDER BY t.updated_at DESC LIMIT 25" if has_p else "SELECT thread_id, project_id, \"Workspace\" pt, NULL wr, title, default_provider, updated_at, payload_json FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL AND archived_at IS NULL ORDER BY updated_at DESC LIMIT 25"
+    active_ord = "CASE WHEN EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r WHERE r.thread_id=t.thread_id AND r.status IN (\"running\",\"starting\",\"preparing\",\"queued\",\"waiting\") AND r.ordinal=(SELECT MAX(r2.ordinal) FROM orchestration_v2_projection_runs r2 WHERE r2.thread_id=t.thread_id)) THEN 0 ELSE 1 END, " if "orchestration_v2_projection_runs" in tables else ""
+    q = f"SELECT t.thread_id, t.project_id, COALESCE(p.title,\"Workspace\") pt, p.workspace_root wr, t.title, t.default_provider, t.updated_at, t.payload_json FROM orchestration_v2_projection_threads t LEFT JOIN projection_projects p ON p.project_id=t.project_id WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND t.thread_id NOT LIKE \"thread:subagent:%\" ORDER BY {active_ord}t.updated_at DESC LIMIT 25" if has_p else f"SELECT t.thread_id, t.project_id, \"Workspace\" pt, NULL wr, t.title, t.default_provider, t.updated_at, t.payload_json FROM orchestration_v2_projection_threads t WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND t.thread_id NOT LIKE \"thread:subagent:%\" ORDER BY {active_ord}t.updated_at DESC LIMIT 25"
     for r in con.execute(q):
         tid = r["thread_id"]
         pj = {}
@@ -364,7 +365,8 @@ if "orchestration_v2_projection_threads" in tables:
             pj = json.loads(r["payload_json"] or "{}")
         except Exception:
             pass
-        is_sub = tid.startswith("thread:subagent:") or bool((pj.get("lineage") or {}).get("parentThreadId"))
+        rel = str((pj.get("lineage") or {}).get("relationshipToParent") or "").lower()
+        is_sub = tid.startswith("thread:subagent:") or rel in ("subagent", "delegate")
         run = latest_run.get(tid)
         pc, pk = pending.get(tid, (0, None))
         raw_st = (run[1] if run else "idle").lower()

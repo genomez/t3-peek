@@ -101,7 +101,7 @@ pub fn run() {
             commands::get_platform,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running T3 Hearth");
+        .expect("error while running T3 Peek");
 }
 
 fn register_default_shortcuts(app: &tauri::AppHandle, settings: &types::MonitorSettings) {
@@ -209,15 +209,15 @@ async fn telemetry_loop(app: tauri::AppHandle) {
             if settings.enable_os_notifications {
                 let (title, body) = match alert.kind.as_str() {
                     "attention" => (
-                        format!("T3 Hearth · Waiting on you ({})", alert.environment_label),
+                        format!("T3 Peek · Waiting on you ({})", alert.environment_label),
                         format!("{} — {}", alert.title, alert.project_title),
                     ),
                     "failed" => (
-                        format!("T3 Hearth · Thread hit an error ({})", alert.environment_label),
+                        format!("T3 Peek · Thread hit an error ({})", alert.environment_label),
                         format!("{} — {}", alert.title, alert.project_title),
                     ),
                     _ => (
-                        format!("T3 Hearth · Thread finished ({})", alert.environment_label),
+                        format!("T3 Peek · Thread finished ({})", alert.environment_label),
                         format!("{} — {}", alert.title, alert.project_title),
                     ),
                 };

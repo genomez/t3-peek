@@ -9,6 +9,7 @@ interface HudPillProps {
   dark: boolean;
   pillOpacity: number;
   labelFontSize: number;
+  fontFamily?: string;
   highlight?: "none" | "amber" | "rose";
   onClick?: () => void;
   onMouseEnter?: () => void;
@@ -25,6 +26,7 @@ export const HudPill: React.FC<HudPillProps> = ({
   dark,
   pillOpacity,
   labelFontSize,
+  fontFamily,
   highlight = "none",
   onClick,
   onMouseEnter,
@@ -47,12 +49,7 @@ export const HudPill: React.FC<HudPillProps> = ({
           : "rgba(220, 38, 38, 0.13)"
         : baseBg;
 
-  const effectiveLabelSize = ultraCompact
-    ? Math.min(labelFontSize, 9.5)
-    : compact
-      ? Math.min(labelFontSize, 10)
-      : labelFontSize;
-  const labelWidth = horizontal ? undefined : Math.ceil(effectiveLabelSize * 3.1);
+  const labelWidth = horizontal ? undefined : Math.ceil(labelFontSize * 3.1);
   const Tag = onClick ? "button" : "div";
 
   return (
@@ -76,14 +73,16 @@ export const HudPill: React.FC<HudPillProps> = ({
       style={{
         backgroundColor: bg,
         minHeight: ultraCompact ? 22 : compact ? 24 : horizontal ? 28 : 32,
+        fontFamily,
       }}
     >
       {label && (
         <span
-          className="font-display font-medium uppercase tracking-[0.04em] shrink-0"
+          className="font-medium uppercase tracking-[0.04em] shrink-0"
           style={{
-            fontSize: effectiveLabelSize,
+            fontSize: labelFontSize,
             width: labelWidth,
+            fontFamily,
             color: dark ? "rgba(255, 255, 255, 0.62)" : "rgba(12, 17, 29, 0.56)",
           }}
         >

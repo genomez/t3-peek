@@ -26,12 +26,12 @@ export const MetricsTab: React.FC = () => {
               {
                 id: "essential",
                 title: "Essential",
-                desc: "Compact taskbar bar — RUN, rotating NOW, and WAIT only when needed",
+                desc: "Compact taskbar bar — RUN, rotating NOW, and VM dots",
               },
               {
                 id: "standard",
                 title: "Standard",
-                desc: "Full HUD — adds the 2.5-min activity graph and live actions/min",
+                desc: "Full HUD — adds provider limit rings and the 2.5-min activity graph",
               },
             ] as const
           ).map((preset) => {
@@ -83,7 +83,7 @@ export const MetricsTab: React.FC = () => {
         />
         <SettingRow
           label="Waiting for input"
-          hint="Approvals & pending questions (auto-hides when 0 in Essential / tight taskbar)"
+          hint="Off by default — when hidden, waiting threads still show amber in RUN and NOW"
           control={
             <ToggleSwitch
               checked={settings.showAttentionPill}
@@ -91,6 +91,19 @@ export const MetricsTab: React.FC = () => {
                 void updateSettings({ showAttentionPill: v, hudPreset: "custom" })
               }
               ariaLabel="Toggle waiting for input"
+            />
+          }
+        />
+        <SettingRow
+          label="Provider limits"
+          hint="Circular rings per configured T3 Code provider — click any ring to toggle 5h / 7d"
+          control={
+            <ToggleSwitch
+              checked={settings.showProviderLimits}
+              onCheckedChange={(v) =>
+                void updateSettings({ showProviderLimits: v, hudPreset: "custom" })
+              }
+              ariaLabel="Toggle provider limit rings"
             />
           }
         />

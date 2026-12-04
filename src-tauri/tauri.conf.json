@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "T3 Hearth",
+  "productName": "T3 Peek",
   "version": "0.1.0",
-  "identifier": "dev.saimx.t3-hearth",
+  "identifier": "dev.saimx.t3-peek",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -15,12 +15,12 @@
     "windows": [
       {
         "label": "main",
-        "title": "T3 Hearth",
+        "title": "T3 Peek",
         "url": "index.html",
-        "width": 648,
-        "height": 740,
-        "minWidth": 580,
-        "minHeight": 560,
+        "width": 700,
+        "height": 780,
+        "minWidth": 620,
+        "minHeight": 600,
         "resizable": true,
         "decorations": false,
         "transparent": false,
@@ -29,7 +29,7 @@
       },
       {
         "label": "overlay",
-        "title": "T3 Hearth HUD",
+        "title": "T3 Peek HUD",
         "url": "overlay.html",
         "width": 640,
         "height": 56,
@@ -59,7 +59,8 @@
     ],
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
       }
     },
     "macOS": {

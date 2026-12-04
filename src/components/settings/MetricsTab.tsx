@@ -11,27 +11,20 @@ export const MetricsTab: React.FC = () => {
 
   return (
     <div className="space-y-7">
-      {/* Compact Essential vs Standard Presets */}
-      <SettingsGroup
-        title="HUD preset"
-        action={
-          settings.hudPreset === "custom" ? (
-            <span className="text-[11.5px] text-[#71717a]">Custom modules</span>
-          ) : undefined
-        }
-      >
+      {/* Essential vs Standard Presets */}
+      <SettingsGroup title="Preset">
         <div className="grid grid-cols-2 gap-3 p-4">
           {(
             [
               {
                 id: "essential",
                 title: "Essential",
-                desc: "Compact taskbar bar — RUN, rotating NOW, and VM dots",
+                desc: "RUN, NOW, and VM dots",
               },
               {
                 id: "standard",
                 title: "Standard",
-                desc: "Full HUD — adds provider limit rings and the 2.5-min activity graph",
+                desc: "Adds provider limits and activity graph",
               },
             ] as const
           ).map((preset) => {
@@ -49,7 +42,7 @@ export const MetricsTab: React.FC = () => {
                 )}
               >
                 <div className="text-[13.5px] font-medium text-[#f4f4f5]">{preset.title}</div>
-                <div className="text-[12px] text-[#71717a] mt-1.5 leading-relaxed">
+                <div className="text-[12px] text-[#71717a] mt-1 leading-relaxed">
                   {preset.desc}
                 </div>
               </button>
@@ -59,18 +52,15 @@ export const MetricsTab: React.FC = () => {
       </SettingsGroup>
 
       <SettingsGroup
-        title="HUD modules"
+        title="Modules"
         action={
-          <span className="font-mono-num text-[11.5px] text-[#71717a]">
-            {snapshot.serverOnline
-              ? `${snapshot.workingCount} running · ${snapshot.attentionCount} waiting · ${snapshot.completedTodayCount} today`
-              : "T3 Code offline"}
-          </span>
+          !snapshot.serverOnline ? (
+            <span className="font-mono-num text-[11.5px] text-[#71717a]">T3 Code offline</span>
+          ) : undefined
         }
       >
         <SettingRow
           label="Working threads"
-          hint="Active count with per-thread segmented gauge (green running, amber waiting)"
           control={
             <ToggleSwitch
               checked={settings.showWorkingPill}
@@ -83,7 +73,7 @@ export const MetricsTab: React.FC = () => {
         />
         <SettingRow
           label="Waiting for input"
-          hint="Off by default — when hidden, waiting threads still show amber in RUN and NOW"
+          hint="Separate WAIT pill"
           control={
             <ToggleSwitch
               checked={settings.showAttentionPill}
@@ -96,7 +86,7 @@ export const MetricsTab: React.FC = () => {
         />
         <SettingRow
           label="Provider limits"
-          hint="Circular rings per configured T3 Code provider — click any ring to toggle 5h / 7d"
+          hint="Click a ring to switch 5h / 7d"
           control={
             <ToggleSwitch
               checked={settings.showProviderLimits}
@@ -109,7 +99,7 @@ export const MetricsTab: React.FC = () => {
         />
         <SettingRow
           label="Active thread"
-          hint="Smoothly cycles through every running thread every 5s (hover to pause)"
+          hint="Cycles every 5s when multiple run"
           control={
             <ToggleSwitch
               checked={settings.showTickerPill}
@@ -123,7 +113,6 @@ export const MetricsTab: React.FC = () => {
         {settings.showTickerPill && (
           <SettingRow
             label="Scroll long thread titles"
-            hint="Gently pans overflowing thread names horizontally so you can read the full title"
             control={
               <ToggleSwitch
                 checked={settings.scrollThreadTitle}
@@ -135,7 +124,7 @@ export const MetricsTab: React.FC = () => {
         )}
         <SettingRow
           label="Activity graph"
-          hint="Live 2.5-min waveform of tool calls, file edits & turn updates per minute"
+          hint="Events per minute (2.5m window)"
           control={
             <ToggleSwitch
               checked={settings.showSparklinePill}
@@ -148,7 +137,7 @@ export const MetricsTab: React.FC = () => {
         />
         <SettingRow
           label="Cloud VMs"
-          hint="One dot per VM — green connected, teal pulsing when running, yellow issue, red error"
+          hint="Status dot per connected VM"
           control={
             <ToggleSwitch
               checked={settings.showRemoteBadge}

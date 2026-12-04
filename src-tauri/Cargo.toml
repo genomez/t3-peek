@@ -1,6 +1,6 @@
 [package]
 name = "t3-monitor"
-version = "0.1.0"
+version = "0.1.1"
 description = "T3 Peek — Minimal real-time desktop HUD and taskbar companion for T3 Code"
 authors = ["saim-x"]
 license = "MIT"

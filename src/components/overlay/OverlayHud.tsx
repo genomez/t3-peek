@@ -165,7 +165,7 @@ function classifyVmDot(env: EnvironmentSummary): VmDotVisual {
 }
 
 function getLimitRingColor(provider: ProviderLimitSummary, usedPercent: number): string {
-  if (provider.quotaReached || usedPercent >= 90) return "#ef4444";
+  if (usedPercent >= 90) return "#ef4444";
   if (usedPercent >= 70) return "#eab308";
   return provider.accentColor || "#38bdf8";
 }
@@ -605,7 +605,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               if (!activeWin) return null;
               const nextWin = winCount > 1 ? prov.windows[(activeIdx + 1) % winCount] : null;
               const pctRounded = Math.round(activeWin.usedPercent);
-              const isExhausted = prov.quotaReached || pctRounded >= 100;
+              const isExhausted = pctRounded >= 100;
               const isHovered = hoveredLimitId === prov.id;
               const ringColor = getLimitRingColor(prov, activeWin.usedPercent);
               const tip = [

@@ -131,8 +131,28 @@ pub enum GaugeStyle {
     Minimal,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum HudPreset {
+    Essential,
+    Standard,
+    Custom,
+}
+
 fn default_gauge_style() -> GaugeStyle {
     GaugeStyle::Ring
+}
+
+fn default_hud_preset() -> HudPreset {
+    HudPreset::Standard
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskbarMetrics {
+    pub available_width: u32,
+    pub taskbar_height: u32,
+    pub detected: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -183,12 +203,19 @@ pub struct MonitorSettings {
     pub theme_mode: ThemeMode,
     #[serde(default = "default_gauge_style")]
     pub gauge_style: GaugeStyle,
+    #[serde(default = "default_hud_preset")]
+    pub hud_preset: HudPreset,
     pub pill_opacity: f64,
     pub backdrop_blur: bool,
+    #[serde(default = "default_true")]
+    pub pill_shadow: bool,
+    #[serde(default = "default_true")]
+    pub taskbar_auto_fit: bool,
     pub label_font_size: u32,
     pub value_font_size: u32,
     pub show_working_pill: bool,
     pub show_attention_pill: bool,
+    #[serde(default)]
     pub show_subagents_pill: bool,
     pub show_ticker_pill: bool,
     pub show_sparkline_pill: bool,
@@ -220,13 +247,16 @@ impl Default for MonitorSettings {
             monitor_index: 0,
             theme_mode: ThemeMode::Dark,
             gauge_style: GaugeStyle::Ring,
+            hud_preset: HudPreset::Standard,
             pill_opacity: 0.42,
             backdrop_blur: true,
+            pill_shadow: true,
+            taskbar_auto_fit: true,
             label_font_size: 11,
             value_font_size: 13,
             show_working_pill: true,
             show_attention_pill: true,
-            show_subagents_pill: true,
+            show_subagents_pill: false,
             show_ticker_pill: true,
             show_sparkline_pill: true,
             show_remote_badge: true,

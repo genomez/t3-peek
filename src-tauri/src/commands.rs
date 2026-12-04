@@ -168,12 +168,37 @@ pub fn set_auto_start(app: AppHandle, enabled: bool) -> Result<bool, String> {
         autolaunch
             .enable()
             .map_err(|e| format!("Failed to enable auto-start: {e}"))?;
+        #[cfg(windows)]
+        ensure_quoted_windows_run_entry();
     } else {
         autolaunch
             .disable()
             .map_err(|e| format!("Failed to disable auto-start: {e}"))?;
     }
     Ok(autolaunch.is_enabled().unwrap_or(enabled))
+}
+
+#[cfg(windows)]
+fn ensure_quoted_windows_run_entry() {
+    if let Ok(exe) = std::env::current_exe() {
+        let exe_str = exe.to_string_lossy();
+        let quoted = format!("\"{exe_str}\" --minimized");
+        let mut cmd = std::process::Command::new("reg");
+        cmd.args([
+            "add",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "T3 Peek",
+            "/t",
+            "REG_SZ",
+            "/d",
+            &quoted,
+            "/f",
+        ]);
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+        let _ = cmd.output();
+    }
 }
 
 #[tauri::command]

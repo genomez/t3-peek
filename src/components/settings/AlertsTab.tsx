@@ -58,7 +58,6 @@ export const AlertsTab: React.FC = () => {
         />
         <SettingRow
           label="Thread completed"
-          hint="Notify when an active run finishes"
           control={
             <ToggleSwitch
               checked={settings.alertOnComplete}
@@ -69,7 +68,6 @@ export const AlertsTab: React.FC = () => {
         />
         <SettingRow
           label="Thread failed"
-          hint="Notify when an active run errors"
           control={
             <ToggleSwitch
               checked={settings.alertOnFailure}
@@ -79,8 +77,7 @@ export const AlertsTab: React.FC = () => {
           }
         />
         <SettingRow
-          label="System banners"
-          hint={platform === "macos" ? "macOS Notification Center" : "Windows toast notifications"}
+          label="Desktop notifications"
           control={
             <ToggleSwitch
               checked={settings.enableOsNotifications}
@@ -93,8 +90,7 @@ export const AlertsTab: React.FC = () => {
 
       <SettingsGroup title="Sound">
         <SettingRow
-          label="Subtle chimes"
-          hint="Quiet synthesized tones on state changes"
+          label="Sound chimes"
           control={
             <ToggleSwitch
               checked={settings.enableSoundCues}
@@ -149,7 +145,7 @@ export const AlertsTab: React.FC = () => {
       <SettingsGroup title="System & shortcuts">
         <SettingRow
           label={platform === "macos" ? "Launch at login" : "Start with Windows"}
-          hint="Starts minimized to tray with the HUD visible"
+          hint="Starts minimized to tray"
           control={
             <ToggleSwitch
               checked={autoStart}
@@ -174,8 +170,7 @@ export const AlertsTab: React.FC = () => {
 
       <SettingsGroup title="Updates & about">
         <SettingRow
-          label="Automatic update checks"
-          hint="Silently checks GitHub Releases on launch so new versions are one click away"
+          label="Check for updates on launch"
           control={
             <ToggleSwitch
               checked={settings.autoCheckUpdates}

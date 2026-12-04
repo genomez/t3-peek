@@ -13,6 +13,30 @@ export type TaskbarSide = "leftOfTray" | "leftEdge" | "centerRight";
 export type ThemeMode = "dark" | "light";
 export type GaugeStyle = "ring" | "bar" | "minimal";
 export type HudPreset = "essential" | "standard" | "custom";
+export type PillFont = "instrument" | "dmSans" | "jakarta" | "inter" | "sfPro";
+
+export const PILL_FONT_STACKS: Record<PillFont, { label: string; family: string }> = {
+  instrument: {
+    label: "Instrument Sans",
+    family: '"Instrument Sans", system-ui, -apple-system, sans-serif',
+  },
+  dmSans: {
+    label: "DM Sans",
+    family: '"DM Sans", system-ui, -apple-system, sans-serif',
+  },
+  jakarta: {
+    label: "Plus Jakarta Sans",
+    family: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif',
+  },
+  inter: {
+    label: "Inter",
+    family: '"Inter", system-ui, -apple-system, sans-serif',
+  },
+  sfPro: {
+    label: "SF Pro",
+    family: '"SF Pro Display", -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
+  },
+};
 
 export interface TaskbarMetrics {
   availableWidth: number;
@@ -96,10 +120,13 @@ export interface MonitorSettings {
   themeMode: ThemeMode;
   gaugeStyle: GaugeStyle;
   hudPreset: HudPreset;
+  pillFont: PillFont;
   pillOpacity: number;
   backdropBlur: boolean;
   pillShadow: boolean;
   taskbarAutoFit: boolean;
+  scrollThreadTitle: boolean;
+  autoCheckUpdates: boolean;
   labelFontSize: number;
   valueFontSize: number;
   showWorkingPill: boolean;
@@ -163,10 +190,13 @@ export const DEFAULT_SETTINGS: MonitorSettings = {
   themeMode: "dark",
   gaugeStyle: "ring",
   hudPreset: "standard",
+  pillFont: "instrument",
   pillOpacity: 0.42,
   backdropBlur: true,
   pillShadow: true,
   taskbarAutoFit: true,
+  scrollThreadTitle: false,
+  autoCheckUpdates: true,
   labelFontSize: 11,
   valueFontSize: 13,
   showWorkingPill: true,

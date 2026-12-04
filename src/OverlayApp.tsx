@@ -6,12 +6,17 @@ import { useMonitorStore } from "@/stores/monitor-store";
 export const OverlayApp: React.FC = () => {
   const snapshot = useMonitorStore((s) => s.snapshot);
   const settings = useMonitorStore((s) => s.settings);
+  const taskbarMetrics = useMonitorStore((s) => s.taskbarMetrics);
   const recentAlert = useMonitorStore((s) => s.recentAlert);
   const init = useMonitorStore((s) => s.init);
   const updateSettings = useMonitorStore((s) => s.updateSettings);
 
   const [popoverOpen, setPopoverOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const hasFloatingShadow =
+    settings.placementMode === "floating" && settings.pillShadow;
+  const padPx = hasFloatingShadow ? 16 : 3;
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;
@@ -42,9 +47,9 @@ export const OverlayApp: React.FC = () => {
 
     const pushSize = () => {
       const rect = el.getBoundingClientRect();
-      const w = Math.ceil(Math.max(rect.width, el.scrollWidth) + 12);
-      const h = Math.ceil(Math.max(rect.height, el.scrollHeight) + 12);
-      if (w > 40 && h > 24) {
+      const w = Math.ceil(Math.max(rect.width, el.scrollWidth) + padPx * 2);
+      const h = Math.ceil(Math.max(rect.height, el.scrollHeight) + padPx * 2);
+      if (w > 40 && h > 20) {
         void syncOverlayDimensions(w, h, popoverOpen);
       }
     };
@@ -53,7 +58,17 @@ export const OverlayApp: React.FC = () => {
     const ro = new ResizeObserver(pushSize);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [popoverOpen, settings.placementMode, settings.orientation, settings.anchor]);
+  }, [
+    popoverOpen,
+    padPx,
+    settings.placementMode,
+    settings.orientation,
+    settings.anchor,
+    settings.hudPreset,
+    settings.taskbarAutoFit,
+    settings.pillShadow,
+    taskbarMetrics.availableWidth,
+  ]);
 
   const handleTogglePlacement = () => {
     setPopoverOpen(false);
@@ -64,8 +79,9 @@ export const OverlayApp: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen w-max flex p-1.5 bg-transparent"
+      className="min-h-screen w-max flex bg-transparent"
       style={{
+        padding: padPx,
         alignItems:
           settings.placementMode === "taskbar" ||
           settings.anchor.startsWith("bottom")
@@ -79,6 +95,7 @@ export const OverlayApp: React.FC = () => {
         <OverlayHud
           snapshot={snapshot}
           settings={settings}
+          taskbarMetrics={taskbarMetrics}
           recentAlert={recentAlert}
           popoverOpen={popoverOpen}
           onPopoverOpenChange={setPopoverOpen}

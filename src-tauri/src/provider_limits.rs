@@ -23,8 +23,56 @@ struct T3ProviderInstance {
     enabled: bool,
 }
 
-fn default_enabled() -> bool {
-    true
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CachedProviderFile {
+    instance_id: Option<String>,
+    driver: Option<String>,
+    display_name: Option<String>,
+    accent_color: Option<String>,
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    installed: bool,
+    status: Option<String>,
+    usage_limits: Option<CachedUsageLimits>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CachedUsageLimits {
+    checked_at: Option<String>,
+    #[serde(default)]
+    windows: Vec<CachedUsageWindow>,
+    unavailable: Option<CachedUsageUnavailable>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CachedUsageWindow {
+    id: Option<String>,
+    label: Option<String>,
+    kind: Option<String>,
+    used_percent: Option<f64>,
+    resets_at: Option<String>,
+    window_duration_mins: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CachedUsageUnavailable {
+    reason: Option<String>,
+    message: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct CachedProviderLimits {
+    checked_at: Option<DateTime<Utc>>,
+    windows: Vec<ProviderLimitWindow>,
+    unavailable_reason: Option<String>,
+    unavailable_message: Option<String>,
+    enabled: bool,
+    installed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -36,16 +84,38 @@ struct ProviderMeta {
     accent_color: String,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct ActiveQuotaReset {
+    error_at: DateTime<Utc>,
+    resets_at: DateTime<Utc>,
+}
+
+fn default_enabled() -> bool {
+    true
+}
+
 pub fn read_provider_limits(data_dir: &Path) -> Vec<ProviderLimitSummary> {
     let now = Utc::now();
-    let mut providers: BTreeMap<String, ProviderMeta> = BTreeMap::new();
+    read_provider_limits_at(data_dir, now)
+}
 
-    // 1. Discover configured provider instances from T3 Code's settings.json
+fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderLimitSummary> {
+    let mut providers: BTreeMap<String, ProviderMeta> = BTreeMap::new();
+    let mut cached_limits: HashMap<String, CachedProviderLimits> = HashMap::new();
+
+    // 1. Primary source of truth: T3 Code's live provider cache files in `<T3_HOME>/caches/*.json`
+    //    (contains exact server-probed `usageLimits.windows` for Antigravity, Claude, Codex, etc.)
+    if let Some(caches_dir) = resolve_caches_dir(data_dir) {
+        load_t3_cached_provider_limits(&caches_dir, now, &mut providers, &mut cached_limits);
+    }
+
+    // 2. Merge configured provider instances from T3 Code's `settings.json` (in case a cache file hasn't been written yet)
     let settings_path = data_dir.join("settings.json");
     if let Ok(raw) = fs::read_to_string(&settings_path) {
         if let Ok(parsed) = serde_json::from_str::<T3SettingsFile>(&raw) {
             for (id, inst) in parsed.provider_instances {
                 if !inst.enabled {
+                    providers.remove(&id);
                     continue;
                 }
                 let driver = inst.driver.unwrap_or_else(|| infer_driver(&id));
@@ -58,24 +128,29 @@ pub fn read_provider_limits(data_dir: &Path) -> Vec<ProviderLimitSummary> {
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| default_accent_for_driver(&driver));
                 let short_label = make_short_label(&id, &label, &driver);
-                providers.insert(
-                    id.clone(),
-                    ProviderMeta {
+
+                providers
+                    .entry(id.clone())
+                    .and_modify(|meta| {
+                        meta.label = label.clone();
+                        meta.short_label = short_label.clone();
+                        meta.accent_color = accent.clone();
+                    })
+                    .or_insert(ProviderMeta {
                         id,
                         driver,
                         label,
                         short_label,
                         accent_color: accent,
-                    },
-                );
+                    });
             }
         }
     }
 
-    // 2. Query statev2.sqlite for 5h / 7d run counts and any active quota-reached resets
+    // 3. Query statev2.sqlite for run counts (tooltip context) and any active quota-reached countdowns
     let mut runs_5h: HashMap<String, u32> = HashMap::new();
     let mut runs_7d: HashMap<String, u32> = HashMap::new();
-    let mut active_quota_resets: HashMap<String, DateTime<Utc>> = HashMap::new();
+    let mut active_quota_resets: HashMap<String, ActiveQuotaReset> = HashMap::new();
 
     let db_path = data_dir.join("statev2.sqlite");
     if db_path.exists() {
@@ -88,6 +163,7 @@ pub fn read_provider_limits(data_dir: &Path) -> Vec<ProviderLimitSummary> {
                 &conn,
                 now,
                 &mut providers,
+                &cached_limits,
                 &mut runs_5h,
                 &mut runs_7d,
                 &mut active_quota_resets,
@@ -95,9 +171,16 @@ pub fn read_provider_limits(data_dir: &Path) -> Vec<ProviderLimitSummary> {
         }
     }
 
-    // 3. Read official Codex rate limits from ~/.codex/sessions if present
+    // 4. Read official Codex rate limits from ~/.codex/sessions if Codex is installed/enabled
     let codex_windows = read_latest_codex_rate_limits(now);
-    if !codex_windows.is_empty() && !providers.values().any(|p| p.driver == "codex") {
+    let codex_disabled_or_missing = cached_limits
+        .get("codex")
+        .map(|c| !c.enabled || !c.installed)
+        .unwrap_or(false);
+    if !codex_windows.is_empty()
+        && !codex_disabled_or_missing
+        && !providers.values().any(|p| p.driver == "codex")
+    {
         providers.insert(
             "codex".to_string(),
             ProviderMeta {
@@ -110,56 +193,59 @@ pub fn read_provider_limits(data_dir: &Path) -> Vec<ProviderLimitSummary> {
         );
     }
 
-    // 4. Read Claude rolling 5h & 7d usage from T3's usage-scan-cache if present
-    let claude_usage = read_claude_usage_cache(data_dir, now);
-    let has_claude_creds = dirs::home_dir()
-        .map(|h| h.join(".claude").join(".credentials.json").exists())
-        .unwrap_or(false);
-    if (claude_usage.is_some() || has_claude_creds)
-        && !providers
-            .values()
-            .any(|p| p.driver == "claudeAgent" || p.driver == "claude")
-    {
-        providers.insert(
-            "claudeAgent".to_string(),
-            ProviderMeta {
-                id: "claudeAgent".to_string(),
-                driver: "claudeAgent".to_string(),
-                label: "Claude".to_string(),
-                short_label: "CL".to_string(),
-                accent_color: default_accent_for_driver("claudeAgent"),
-            },
-        );
-    }
-
-    // 5. Build clean ProviderLimitSummary entries
+    // 5. Build exact ProviderLimitSummary entries (NEVER fabricate fake percentages from run counts)
     let mut results = Vec::new();
     for meta in providers.into_values() {
-        let reset_at = active_quota_resets.get(&meta.id).copied();
-        let quota_reached = reset_at.map(|r| r > now).unwrap_or(false);
+        let cache = cached_limits.get(&meta.id);
+        let reset = active_quota_resets.get(&meta.id).copied();
 
-        let windows = if meta.driver == "codex" && !codex_windows.is_empty() {
-            codex_windows.clone()
-        } else if meta.driver == "claudeAgent" || meta.driver == "claude" {
-            build_claude_windows(
+        // Only treat a SQLite quota-reached error as active if it hasn't expired AND
+        // isn't older than a fresh live probe that returned valid windows.
+        let sqlite_quota_active = reset
+            .filter(|r| r.resets_at > now)
+            .filter(|r| {
+                let fresh_cache_windows = cache
+                    .filter(|c| !c.windows.is_empty())
+                    .and_then(|c| c.checked_at);
+                match fresh_cache_windows {
+                    Some(checked) => r.error_at > checked,
+                    None => true,
+                }
+            });
+
+        // Skip providers whose T3 cache explicitly marks limits as unsupported (e.g. custom local proxy)
+        // unless they hit a real rate-limit error.
+        if sqlite_quota_active.is_none() {
+            if let Some(c) = cache {
+                if c.windows.is_empty()
+                    && c.unavailable_reason.as_deref() == Some("unsupported")
+                {
+                    continue;
+                }
+            }
+        }
+
+        let windows = if let Some(active_reset) = sqlite_quota_active {
+            build_exhausted_windows(
+                active_reset.resets_at,
                 runs_5h.get(&meta.id).copied().unwrap_or(0),
                 runs_7d.get(&meta.id).copied().unwrap_or(0),
-                claude_usage.as_ref(),
-                reset_at,
                 now,
             )
+        } else if let Some(c) = cache.filter(|c| !c.windows.is_empty()) {
+            c.windows.clone()
+        } else if meta.driver == "codex" && !codex_windows.is_empty() {
+            codex_windows.clone()
         } else {
-            build_instance_windows(
-                &meta.label,
+            build_unprobed_windows(
                 runs_5h.get(&meta.id).copied().unwrap_or(0),
                 runs_7d.get(&meta.id).copied().unwrap_or(0),
-                reset_at,
-                now,
+                cache.and_then(|c| c.unavailable_message.as_deref()),
             )
         };
 
         let effective_quota_reached =
-            quota_reached || windows.iter().any(|w| w.used_percent >= 99.5);
+            sqlite_quota_active.is_some() || windows.iter().any(|w| w.used_percent >= 99.5);
 
         results.push(ProviderLimitSummary {
             id: meta.id,
@@ -172,7 +258,7 @@ pub fn read_provider_limits(data_dir: &Path) -> Vec<ProviderLimitSummary> {
         });
     }
 
-    // Stable ordering: active/recent usage first, then alphabetical by label
+    // Stable ordering: exact/probed and highest-usage providers first, then alphabetical by label
     results.sort_by(|a, b| {
         let a_max = a
             .windows
@@ -186,7 +272,12 @@ pub fn read_provider_limits(data_dir: &Path) -> Vec<ProviderLimitSummary> {
             .map(|w| w.used_percent as i64)
             .max()
             .unwrap_or(0);
-        b_max.cmp(&a_max).then_with(|| a.label.cmp(&b.label))
+        let a_exact = a.windows.iter().any(|w| w.is_exact);
+        let b_exact = b.windows.iter().any(|w| w.is_exact);
+        b_max
+            .cmp(&a_max)
+            .then_with(|| b_exact.cmp(&a_exact))
+            .then_with(|| a.label.cmp(&b.label))
     });
 
     // Disambiguate duplicate short labels cleanly (e.g., two Antigravity instances -> AG1, AG2)
@@ -206,13 +297,287 @@ pub fn read_provider_limits(data_dir: &Path) -> Vec<ProviderLimitSummary> {
     results
 }
 
+fn resolve_caches_dir(data_dir: &Path) -> Option<PathBuf> {
+    // Standard T3 Code layout: `<T3_HOME>/userdata` -> sibling `<T3_HOME>/caches`
+    if let Some(parent) = data_dir.parent() {
+        let sibling = parent.join("caches");
+        if sibling.is_dir() {
+            return Some(sibling);
+        }
+    }
+    let child = data_dir.join("caches");
+    if child.is_dir() {
+        return Some(child);
+    }
+    dirs::home_dir()
+        .map(|h| h.join(".t3").join("caches"))
+        .filter(|p| p.is_dir())
+}
+
+fn load_t3_cached_provider_limits(
+    caches_dir: &Path,
+    now: DateTime<Utc>,
+    providers: &mut BTreeMap<String, ProviderMeta>,
+    cached_limits: &mut HashMap<String, CachedProviderLimits>,
+) {
+    let Ok(entries) = fs::read_dir(caches_dir) else {
+        return;
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(file) = serde_json::from_str::<CachedProviderFile>(&raw) else {
+            continue;
+        };
+        let Some(driver) = file.driver.filter(|s| !s.trim().is_empty()) else {
+            continue;
+        };
+        let id = file
+            .instance_id
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                path.file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.to_string())
+            })
+            .unwrap_or_else(|| driver.clone());
+
+        let (checked_at, windows, unavailable_reason, unavailable_message) =
+            if let Some(ul) = file.usage_limits {
+                let checked = ul
+                    .checked_at
+                    .as_deref()
+                    .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+                    .map(|dt| dt.with_timezone(&Utc));
+                let parsed_windows = parse_cached_usage_windows(&ul.windows, now);
+                let (reason, msg) = match ul.unavailable {
+                    Some(u) => (u.reason, u.message),
+                    None => (None, None),
+                };
+                (checked, parsed_windows, reason, msg)
+            } else {
+                (None, Vec::new(), None, None)
+            };
+
+        cached_limits.insert(
+            id.clone(),
+            CachedProviderLimits {
+                checked_at,
+                windows,
+                unavailable_reason,
+                unavailable_message,
+                enabled: file.enabled,
+                installed: file.installed,
+            },
+        );
+
+        let is_ready = file.enabled
+            && file.installed
+            && file.status.as_deref() != Some("disabled")
+            && file.status.as_deref() != Some("error");
+        if !is_ready {
+            continue;
+        }
+
+        let label = file
+            .display_name
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| pretty_provider_label(&id, &driver));
+        let accent = file
+            .accent_color
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| default_accent_for_driver(&driver));
+        let short_label = make_short_label(&id, &label, &driver);
+
+        providers.insert(
+            id.clone(),
+            ProviderMeta {
+                id,
+                driver,
+                label,
+                short_label,
+                accent_color: accent,
+            },
+        );
+    }
+}
+
+fn parse_cached_usage_windows(
+    raw_windows: &[CachedUsageWindow],
+    now: DateTime<Utc>,
+) -> Vec<ProviderLimitWindow> {
+    if raw_windows.is_empty() {
+        return Vec::new();
+    }
+
+    // Count how many windows share each base duration (e.g. Antigravity has both `3p-5h` and `gemini-5h`)
+    let mut duration_counts: HashMap<String, usize> = HashMap::new();
+    let base_durations: Vec<String> = raw_windows
+        .iter()
+        .map(|w| infer_window_duration_label(w))
+        .collect();
+    for d in &base_durations {
+        *duration_counts.entry(d.clone()).or_insert(0) += 1;
+    }
+
+    let mut ranked: Vec<(u8, i64, String, ProviderLimitWindow)> = Vec::new();
+    for (idx, w) in raw_windows.iter().enumerate() {
+        let Some(used_raw) = w.used_percent else {
+            continue;
+        };
+        let reset_dt = w
+            .resets_at
+            .as_deref()
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .map(|dt| dt.with_timezone(&Utc));
+
+        let expired = reset_dt.map(|dt| dt <= now).unwrap_or(false);
+        let used_pct = if expired {
+            0.0
+        } else {
+            used_raw.clamp(0.0, 100.0)
+        };
+
+        let base_dur = &base_durations[idx];
+        let needs_prefix = duration_counts.get(base_dur).copied().unwrap_or(0) > 1;
+        let compact_label = if needs_prefix {
+            match infer_bucket_prefix(w) {
+                Some(prefix) => format!("{prefix} {base_dur}"),
+                None => base_dur.clone(),
+            }
+        } else {
+            base_dur.clone()
+        };
+
+        let raw_title = w
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&compact_label);
+        let pct_int = used_pct.round() as u32;
+        let detail = if let Some(dt) = reset_dt.filter(|dt| *dt > now) {
+            format!(
+                "{raw_title} · {pct_int}% used · resets in {}",
+                format_countdown(dt - now)
+            )
+        } else {
+            format!("{raw_title} · {pct_int}% used")
+        };
+
+        let kind_rank = match w.kind.as_deref() {
+            Some("session") => 0,
+            Some("weekly") => 1,
+            _ => {
+                if base_dur.ends_with('h') || base_dur.ends_with('m') {
+                    0
+                } else {
+                    1
+                }
+            }
+        };
+
+        let win_id = w
+            .id
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| compact_label.clone());
+
+        ranked.push((
+            kind_rank,
+            -(used_pct * 100.0).round() as i64,
+            win_id.clone(),
+            ProviderLimitWindow {
+                id: win_id,
+                label: compact_label,
+                used_percent: used_pct.round(),
+                resets_at: reset_dt.filter(|dt| *dt > now).map(|dt| dt.to_rfc3339()),
+                is_exact: true,
+                detail,
+            },
+        ));
+    }
+
+    // Order: 5h/session windows first (highest usage first so active bucket shows by default),
+    // then 7d/weekly windows (highest usage first).
+    ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
+    ranked.into_iter().map(|(_, _, _, w)| w).collect()
+}
+
+fn infer_window_duration_label(w: &CachedUsageWindow) -> String {
+    if let Some(mins) = w.window_duration_mins.filter(|m| *m > 0) {
+        return format_window_minutes(mins);
+    }
+    if let Some(kind) = w.kind.as_deref() {
+        match kind {
+            "session" => return "5h".to_string(),
+            "weekly" => return "7d".to_string(),
+            _ => {}
+        }
+    }
+    let id_low = w.id.as_deref().unwrap_or("").to_ascii_lowercase();
+    if id_low.contains("weekly") || id_low.contains("7d") {
+        "7d".to_string()
+    } else {
+        "5h".to_string()
+    }
+}
+
+fn infer_bucket_prefix(w: &CachedUsageWindow) -> Option<String> {
+    let id_low = w.id.as_deref().unwrap_or("").to_ascii_lowercase();
+    let label_low = w.label.as_deref().unwrap_or("").to_ascii_lowercase();
+
+    if id_low.starts_with("gemini") || label_low.starts_with("gemini") {
+        return Some("G".to_string());
+    }
+    if id_low.starts_with("3p") || label_low.contains("claude & gpt") || label_low.contains("shared")
+    {
+        return Some("3P".to_string());
+    }
+    if id_low.contains("opus") || label_low.contains("opus") {
+        return Some("OP".to_string());
+    }
+    if id_low.contains("sonnet") || label_low.contains("sonnet") {
+        return Some("SN".to_string());
+    }
+    if id_low.starts_with("claude") || label_low.starts_with("claude") {
+        return Some("CL".to_string());
+    }
+    if id_low.starts_with("codex") || label_low.starts_with("codex") {
+        return Some("CX".to_string());
+    }
+
+    let fallback: String = w
+        .id
+        .as_deref()
+        .or(w.label.as_deref())
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(2)
+        .collect::<String>()
+        .to_ascii_uppercase();
+    if fallback.is_empty() {
+        None
+    } else {
+        Some(fallback)
+    }
+}
+
 fn collect_sqlite_provider_usage(
     conn: &Connection,
     now: DateTime<Utc>,
     providers: &mut BTreeMap<String, ProviderMeta>,
+    cached_limits: &HashMap<String, CachedProviderLimits>,
     runs_5h: &mut HashMap<String, u32>,
     runs_7d: &mut HashMap<String, u32>,
-    active_quota_resets: &mut HashMap<String, DateTime<Utc>>,
+    active_quota_resets: &mut HashMap<String, ActiveQuotaReset>,
 ) {
     let cutoff_5h = (now - Duration::hours(5)).to_rfc3339();
     let cutoff_7d = (now - Duration::days(7)).to_rfc3339();
@@ -238,6 +603,14 @@ fn collect_sqlite_provider_usage(
                 for (pid, prov, c5, c7) in rows.flatten() {
                     *runs_5h.entry(pid.clone()).or_insert(0) += c5.max(0) as u32;
                     *runs_7d.entry(pid.clone()).or_insert(0) += c7.max(0) as u32;
+
+                    // Do not resurrect providers explicitly disabled/uninstalled in T3 cache
+                    if let Some(c) = cached_limits.get(&pid) {
+                        if !c.enabled || !c.installed {
+                            continue;
+                        }
+                    }
+
                     if !providers.contains_key(&pid) {
                         let driver = prov
                             .as_deref()
@@ -293,10 +666,17 @@ fn collect_sqlite_provider_usage(
                     let Ok(ts) = DateTime::parse_from_rfc3339(&updated_str) else {
                         continue;
                     };
+                    let err_utc = ts.with_timezone(&Utc);
                     if let Some(dur) = parse_resets_in_duration(&payload) {
-                        let reset_dt = ts.with_timezone(&Utc) + dur;
+                        let reset_dt = err_utc + dur;
                         if reset_dt > now {
-                            active_quota_resets.insert(pid, reset_dt);
+                            active_quota_resets.insert(
+                                pid,
+                                ActiveQuotaReset {
+                                    error_at: err_utc,
+                                    resets_at: reset_dt,
+                                },
+                            );
                         }
                     }
                 }
@@ -305,200 +685,65 @@ fn collect_sqlite_provider_usage(
     }
 }
 
-#[derive(Debug, Default)]
-struct ClaudeWindowTotals {
-    tokens_5h: u64,
-    msgs_5h: u32,
-    tokens_7d: u64,
-    msgs_7d: u32,
-}
-
-fn read_claude_usage_cache(data_dir: &Path, now: DateTime<Utc>) -> Option<ClaudeWindowTotals> {
-    // Look for usage-scan-cache-*.json (e.g. usage-scan-cache-v17.json)
-    let cache_path = fs::read_dir(data_dir)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.starts_with("usage-scan-cache-") && n.ends_with(".json"))
-                .unwrap_or(false)
-        })
-        .max_by_key(|p| {
-            fs::metadata(p)
-                .and_then(|m| m.modified())
-                .ok()
-        })?;
-
-    let raw = fs::read_to_string(&cache_path).ok()?;
-    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    let files = val.get("files")?.as_object()?;
-
-    let now_ms = now.timestamp_millis();
-    let cutoff_5h_ms = now_ms - 5 * 3600 * 1000;
-    let cutoff_7d_ms = now_ms - 7 * 24 * 3600 * 1000;
-
-    let mut totals = ClaudeWindowTotals::default();
-    let mut saw_claude = false;
-
-    for entry in files.values() {
-        if entry.get("p").and_then(|v| v.as_str()) != Some("claude") {
-            continue;
-        }
-        saw_claude = true;
-        let mtime_ms = entry.get("m").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64;
-        if mtime_ms < cutoff_7d_ms {
-            continue;
-        }
-        if let Some(records) = entry.get("r").and_then(|v| v.as_array()) {
-            for rec in records {
-                let Some(arr) = rec.as_array() else { continue };
-                let ts_ms = arr.first().and_then(|v| v.as_i64()).unwrap_or(0);
-                if ts_ms < cutoff_7d_ms {
-                    continue;
-                }
-                // Record format: [ts_ms, model_idx, sess_idx, in_tok, cache_create, cache_read, out_tok, ...]
-                let in_tok = arr.get(3).and_then(|v| v.as_u64()).unwrap_or(0);
-                let out_tok = arr.get(6).and_then(|v| v.as_u64()).unwrap_or(0);
-                let tok = in_tok.saturating_add(out_tok);
-                totals.tokens_7d = totals.tokens_7d.saturating_add(tok);
-                totals.msgs_7d = totals.msgs_7d.saturating_add(1);
-                if ts_ms >= cutoff_5h_ms {
-                    totals.tokens_5h = totals.tokens_5h.saturating_add(tok);
-                    totals.msgs_5h = totals.msgs_5h.saturating_add(1);
-                }
-            }
-        }
-    }
-
-    if saw_claude {
-        Some(totals)
-    } else {
-        None
-    }
-}
-
-fn build_claude_windows(
+fn build_exhausted_windows(
+    reset_at: DateTime<Utc>,
     runs_5h: u32,
     runs_7d: u32,
-    cache: Option<&ClaudeWindowTotals>,
-    reset_at: Option<DateTime<Utc>>,
     now: DateTime<Utc>,
 ) -> Vec<ProviderLimitWindow> {
-    let msgs_5h = cache.map(|c| c.msgs_5h).unwrap_or(0).max(runs_5h);
-    let msgs_7d = cache.map(|c| c.msgs_7d).unwrap_or(0).max(runs_7d);
-    let tok_5h = cache.map(|c| c.tokens_5h).unwrap_or(0);
-    let tok_7d = cache.map(|c| c.tokens_7d).unwrap_or(0);
-
-    let quota_hit = reset_at.map(|r| r > now).unwrap_or(false);
-    let pct_5h = if quota_hit {
-        100.0
-    } else {
-        ((msgs_5h as f64 / 45.0) * 100.0).min(99.0)
-    };
-    let pct_7d = if quota_hit {
-        100.0
-    } else {
-        ((msgs_7d as f64 / 450.0) * 100.0).min(99.0)
-    };
-
-    let detail_5h = if quota_hit {
-        format!("Limit reached · resets in {}", format_countdown(reset_at.unwrap() - now))
-    } else if tok_5h > 0 {
-        format!("{} · {} msgs in 5h", format_tokens(tok_5h), msgs_5h)
-    } else {
-        format!("{} run{} in last 5h", msgs_5h, if msgs_5h == 1 { "" } else { "s" })
-    };
-
-    let detail_7d = if tok_7d > 0 {
-        format!("{} · {} msgs in 7d", format_tokens(tok_7d), msgs_7d)
-    } else {
-        format!("{} run{} in last 7d", msgs_7d, if msgs_7d == 1 { "" } else { "s" })
-    };
-
+    let reset_rfc = Some(reset_at.to_rfc3339());
+    let countdown = format_countdown(reset_at - now);
     vec![
         ProviderLimitWindow {
             id: "5h".to_string(),
             label: "5h".to_string(),
-            used_percent: pct_5h.round(),
-            resets_at: reset_at.filter(|r| *r > now).map(|r| r.to_rfc3339()),
-            is_exact: quota_hit,
-            detail: detail_5h,
+            used_percent: 100.0,
+            resets_at: reset_rfc.clone(),
+            is_exact: true,
+            detail: format!("Quota reached · resets in {countdown} ({runs_5h} runs in 5h)"),
         },
         ProviderLimitWindow {
             id: "7d".to_string(),
             label: "7d".to_string(),
-            used_percent: pct_7d.round(),
-            resets_at: None,
-            is_exact: false,
-            detail: detail_7d,
+            used_percent: 100.0,
+            resets_at: reset_rfc,
+            is_exact: true,
+            detail: format!("Quota reached · resets in {countdown} ({runs_7d} runs in 7d)"),
         },
     ]
 }
 
-fn build_instance_windows(
-    _label: &str,
+fn build_unprobed_windows(
     runs_5h: u32,
     runs_7d: u32,
-    reset_at: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
+    unavailable_msg: Option<&str>,
 ) -> Vec<ProviderLimitWindow> {
-    let quota_hit = reset_at.map(|r| r > now).unwrap_or(false);
-    let pct_5h = if quota_hit {
-        100.0
-    } else {
-        ((runs_5h as f64 / 40.0) * 100.0).min(99.0)
-    };
-    let pct_7d = if quota_hit {
-        100.0
-    } else {
-        ((runs_7d as f64 / 200.0) * 100.0).min(99.0)
-    };
-
-    let reset_rfc = reset_at.filter(|r| *r > now).map(|r| r.to_rfc3339());
-    let detail_5h = if quota_hit {
-        format!(
-            "Quota reached · resets in {}",
-            format_countdown(reset_at.unwrap() - now)
-        )
-    } else {
-        format!(
-            "{} run{} in last 5h",
-            runs_5h,
-            if runs_5h == 1 { "" } else { "s" }
-        )
-    };
-    let detail_7d = if quota_hit {
-        format!(
-            "Quota reached · {} runs in 7d · resets in {}",
-            runs_7d,
-            format_countdown(reset_at.unwrap() - now)
-        )
-    } else {
-        format!(
-            "{} run{} in last 7d",
-            runs_7d,
-            if runs_7d == 1 { "" } else { "s" }
-        )
-    };
-
+    let hint = unavailable_msg
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("No live limit data yet — refresh limits in T3 Code");
     vec![
         ProviderLimitWindow {
             id: "5h".to_string(),
             label: "5h".to_string(),
-            used_percent: pct_5h.round(),
-            resets_at: reset_rfc.clone(),
-            is_exact: quota_hit,
-            detail: detail_5h,
+            used_percent: 0.0,
+            resets_at: None,
+            is_exact: false,
+            detail: format!(
+                "{hint} ({runs_5h} run{} in 5h)",
+                if runs_5h == 1 { "" } else { "s" }
+            ),
         },
         ProviderLimitWindow {
             id: "7d".to_string(),
             label: "7d".to_string(),
-            used_percent: pct_7d.round(),
-            resets_at: reset_rfc,
-            is_exact: quota_hit,
-            detail: detail_7d,
+            used_percent: 0.0,
+            resets_at: None,
+            is_exact: false,
+            detail: format!(
+                "{hint} ({runs_7d} run{} in 7d)",
+                if runs_7d == 1 { "" } else { "s" }
+            ),
         },
     ]
 }
@@ -667,16 +912,6 @@ fn format_countdown(dur: Duration) -> String {
     }
 }
 
-fn format_tokens(tokens: u64) -> String {
-    if tokens >= 1_000_000 {
-        format!("{:.1}M tok", tokens as f64 / 1_000_000.0)
-    } else if tokens >= 1_000 {
-        format!("{}k tok", tokens / 1_000)
-    } else {
-        format!("{} tok", tokens)
-    }
-}
-
 fn infer_driver(id: &str) -> String {
     let lower = id.to_ascii_lowercase();
     if lower.starts_with("antigravity") {
@@ -712,7 +947,6 @@ fn pretty_provider_label(id: &str, driver: &str) -> String {
 }
 
 fn make_short_label(id: &str, label: &str, driver: &str) -> String {
-    // If label or id has a clear numeric suffix like "Antigravity-375" or "antigravity_2"
     if let Some(last) = label.split(['-', '_', ' ']).next_back() {
         if !last.is_empty() && last.len() <= 3 && last.chars().all(|c| c.is_ascii_digit()) {
             if driver == "antigravity" {
@@ -779,6 +1013,74 @@ mod tests {
         )
         .unwrap();
         assert_eq!(dur.num_seconds(), 104 * 3600 + 24 * 60 + 8);
+    }
+
+    #[test]
+    fn parses_t3_cached_antigravity_multi_bucket_windows_accurately() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 4, 21, 0, 0).unwrap();
+        let raw = vec![
+            CachedUsageWindow {
+                id: Some("3p-5h".to_string()),
+                label: Some("Claude & GPT (shared) · 5-hour".to_string()),
+                kind: Some("session".to_string()),
+                used_percent: Some(0.0),
+                resets_at: None,
+                window_duration_mins: Some(300),
+            },
+            CachedUsageWindow {
+                id: Some("gemini-5h".to_string()),
+                label: Some("Gemini · 5-hour".to_string()),
+                kind: Some("session".to_string()),
+                used_percent: Some(5.69),
+                resets_at: Some("2026-12-05T01:16:45.000Z".to_string()),
+                window_duration_mins: Some(300),
+            },
+            CachedUsageWindow {
+                id: Some("3p-weekly".to_string()),
+                label: Some("Claude & GPT (shared) · Weekly".to_string()),
+                kind: Some("weekly".to_string()),
+                used_percent: Some(0.0),
+                resets_at: None,
+                window_duration_mins: Some(10080),
+            },
+            CachedUsageWindow {
+                id: Some("gemini-weekly".to_string()),
+                label: Some("Gemini · Weekly".to_string()),
+                kind: Some("weekly".to_string()),
+                used_percent: Some(40.19),
+                resets_at: Some("2026-12-11T09:24:34.000Z".to_string()),
+                window_duration_mins: Some(10080),
+            },
+        ];
+
+        let parsed = parse_cached_usage_windows(&raw, now);
+        assert_eq!(parsed.len(), 4);
+        assert_eq!(parsed[0].label, "G 5h");
+        assert_eq!(parsed[0].used_percent, 6.0);
+        assert!(parsed[0].is_exact);
+        assert_eq!(parsed[1].label, "3P 5h");
+        assert_eq!(parsed[1].used_percent, 0.0);
+        assert_eq!(parsed[2].label, "G 7d");
+        assert_eq!(parsed[2].used_percent, 40.0);
+        assert_eq!(parsed[3].label, "3P 7d");
+        assert_eq!(parsed[3].used_percent, 0.0);
+    }
+
+    #[test]
+    fn expired_cached_window_resets_to_zero() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 5, 2, 0, 0).unwrap();
+        let raw = vec![CachedUsageWindow {
+            id: Some("5h".to_string()),
+            label: Some("5-hour".to_string()),
+            kind: Some("session".to_string()),
+            used_percent: Some(82.0),
+            resets_at: Some("2026-12-05T01:00:00.000Z".to_string()),
+            window_duration_mins: Some(300),
+        }];
+        let parsed = parse_cached_usage_windows(&raw, now);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].label, "5h");
+        assert_eq!(parsed[0].used_percent, 0.0);
     }
 
     #[test]

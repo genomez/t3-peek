@@ -14,6 +14,7 @@ import {
   listenAlerts,
   listenSettings,
   listenSnapshot,
+  openSettingsWindowIpc,
   resetSettingsIpc,
   saveSettingsIpc,
 } from "@/lib/tauri";
@@ -261,6 +262,10 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
       }
 
       pendingUpdateHandle = update;
+      const dismissedVersion =
+        typeof localStorage !== "undefined"
+          ? localStorage.getItem("t3-peek-dismissed-update")
+          : null;
       set({
         availableUpdate: {
           version: update.version,
@@ -270,6 +275,10 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
         updateStatus: "available",
         updateMessage: `T3 Peek v${update.version} is ready to install`,
       });
+      // Automatically surface the update prompt on app open or OS startup (once per new version)
+      if (silent && dismissedVersion !== update.version) {
+        void openSettingsWindowIpc();
+      }
     } catch (err) {
       if (!silent) {
         set({
@@ -338,6 +347,10 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
   },
 
   dismissUpdateBanner: () => {
+    const ver = get().availableUpdate?.version;
+    if (ver && typeof localStorage !== "undefined") {
+      localStorage.setItem("t3-peek-dismissed-update", ver);
+    }
     set({ availableUpdate: null, updateStatus: "idle" });
   },
 

@@ -123,31 +123,38 @@ pub fn open_in_t3(
     workspace_root: Option<String>,
     thread_id: Option<String>,
 ) -> Result<(), String> {
-    // 1. Prefer launching T3 Code into the workspace via the official `t3 app` CLI when local
-    if let Some(root) = workspace_root.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let cli_bin = remote_vm::resolve_t3_cli();
-        let mut cmd = std::process::Command::new(&cli_bin);
-        cmd.args(["app", root]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
-        if cmd.spawn().is_ok() {
+    // 1. Prefer deep-linking directly to the specific thread via `t3code://thread/<id>`
+    //    (works for both local and remote cloud VM threads in the running T3 Code desktop app)
+    if let Some(tid) = thread_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let uri = format!("t3code://thread/{tid}");
+        if app.opener().open_url(&uri, None::<&str>).is_ok() {
             return Ok(());
         }
     }
 
-    // 2. Fallback to the registered `t3code://` custom URL protocol
-    let uri = match thread_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(tid) => format!("t3code://thread/{tid}"),
-        None => "t3code://".to_string(),
-    };
-    if app.opener().open_url(&uri, None::<&str>).is_ok() {
+    // 2. Fallback to launching T3 Code into the local workspace via `t3 app` (only if the path exists locally)
+    if let Some(root) = workspace_root.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if std::path::Path::new(root).exists() {
+            let cli_bin = remote_vm::resolve_t3_cli();
+            let mut cmd = std::process::Command::new(&cli_bin);
+            cmd.args(["app", root]);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x08000000);
+            }
+            if cmd.spawn().is_ok() {
+                return Ok(());
+            }
+        }
+    }
+
+    // 3. Fallback to opening T3 Code's root protocol handler
+    if app.opener().open_url("t3code://", None::<&str>).is_ok() {
         return Ok(());
     }
 
-    // 3. macOS app fallback when neither `t3` CLI nor `t3code://` handler is registered
+    // 4. macOS app fallback when neither `t3code://` nor `t3` CLI is registered
     #[cfg(target_os = "macos")]
     {
         if std::process::Command::new("/usr/bin/open")
@@ -159,7 +166,7 @@ pub fn open_in_t3(
         }
     }
 
-    Err(format!("Could not open T3 Code ({uri})"))
+    Err("Could not open T3 Code".to_string())
 }
 
 #[tauri::command]

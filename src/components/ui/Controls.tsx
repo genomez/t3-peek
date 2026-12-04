@@ -85,11 +85,11 @@ export const SettingsGroup: React.FC<SettingsGroupProps> = ({
   children,
   className,
 }) => (
-  <section className={cn("space-y-2", className)}>
+  <section className={cn("space-y-2.5", className)}>
     {(title || action) && (
       <div className="flex items-center justify-between px-1">
         {title ? (
-          <h2 className="font-display text-[12.5px] font-medium text-[#a1a1aa]">
+          <h2 className="font-display text-[13px] font-medium text-[#a1a1aa]">
             {title}
           </h2>
         ) : (
@@ -98,7 +98,7 @@ export const SettingsGroup: React.FC<SettingsGroupProps> = ({
         {action}
       </div>
     )}
-    <div className="rounded-[12px] border border-[rgba(255,255,255,0.08)] bg-[#161619] divide-y divide-[rgba(255,255,255,0.06)]">
+    <div className="rounded-[14px] border border-[rgba(255,255,255,0.08)] bg-[#161619] divide-y divide-[rgba(255,255,255,0.06)] overflow-hidden">
       {children}
     </div>
   </section>
@@ -111,10 +111,10 @@ interface SettingRowProps {
 }
 
 export const SettingRow: React.FC<SettingRowProps> = ({ label, hint, control }) => (
-  <div className="flex items-center justify-between gap-4 px-4 py-3">
+  <div className="flex items-center justify-between gap-6 px-5 py-3.5">
     <div className="min-w-0">
-      <div className="text-[13px] font-medium text-[#f4f4f5] leading-snug">{label}</div>
-      {hint && <div className="text-[12px] text-[#71717a] mt-0.5 leading-snug">{hint}</div>}
+      <div className="text-[13.5px] font-medium text-[#f4f4f5] leading-snug">{label}</div>
+      {hint && <div className="text-[12px] text-[#71717a] mt-1 leading-relaxed">{hint}</div>}
     </div>
     <div className="shrink-0">{control}</div>
   </div>

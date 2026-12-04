@@ -72,7 +72,7 @@ pub fn run() {
                 }
             }
 
-            register_default_shortcuts(app.handle(), &initial_settings);
+            ensure_shortcuts_registered(app.handle(), &initial_settings);
 
             // Spawn background telemetry polling loop
             let app_handle = app.handle().clone();
@@ -105,25 +105,32 @@ pub fn run() {
         .expect("error while running T3 Peek");
 }
 
-fn register_default_shortcuts(app: &tauri::AppHandle, settings: &types::MonitorSettings) {
+pub(crate) fn ensure_shortcuts_registered(
+    app: &tauri::AppHandle,
+    settings: &types::MonitorSettings,
+) {
     let gs = app.global_shortcut();
 
-    let toggle_hud = settings.toggle_overlay_shortcut.clone();
-    if !toggle_hud.trim().is_empty() {
-        let _ = gs.on_shortcut(toggle_hud.as_str(), |app_handle, _shortcut, event| {
+    let toggle_hud = settings.toggle_overlay_shortcut.trim();
+    if !toggle_hud.is_empty() && !gs.is_registered(toggle_hud) {
+        if let Err(err) = gs.on_shortcut(toggle_hud, |app_handle, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
                 tray::toggle_overlay_visibility(app_handle);
             }
-        });
+        }) {
+            log::warn!("Could not register HUD toggle shortcut '{toggle_hud}': {err}");
+        }
     }
 
-    let toggle_lock = settings.toggle_lock_shortcut.clone();
-    if !toggle_lock.trim().is_empty() {
-        let _ = gs.on_shortcut(toggle_lock.as_str(), |app_handle, _shortcut, event| {
+    let toggle_lock = settings.toggle_lock_shortcut.trim();
+    if !toggle_lock.is_empty() && !gs.is_registered(toggle_lock) {
+        if let Err(err) = gs.on_shortcut(toggle_lock, |app_handle, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
                 tray::toggle_click_through(app_handle);
             }
-        });
+        }) {
+            log::warn!("Could not register click-through shortcut '{toggle_lock}': {err}");
+        }
     }
 }
 
@@ -137,6 +144,7 @@ async fn telemetry_loop(app: tauri::AppHandle) {
         std::collections::HashMap::new();
     let mut last_limits_probe: Option<Instant> = None;
     let mut cached_provider_limits = Vec::new();
+    let mut last_shortcut_retry = Instant::now();
 
     loop {
         let settings = app
@@ -335,6 +343,12 @@ async fn telemetry_loop(app: tauri::AppHandle) {
             if let Some(win) = app.get_webview_window("overlay") {
                 window_manager::reassert_win32_topmost(&win);
             }
+        }
+
+        // Self-heal global shortcuts if another app/old instance briefly held them at boot
+        if last_shortcut_retry.elapsed() >= Duration::from_secs(10) {
+            last_shortcut_retry = Instant::now();
+            ensure_shortcuts_registered(&app, &settings);
         }
 
         tokio::time::sleep(Duration::from_millis(

@@ -84,7 +84,7 @@ export const EnvironmentsTab: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* Local T3 Code */}
       <SettingsGroup
         title="Local T3 Code"
@@ -98,17 +98,17 @@ export const EnvironmentsTab: React.FC = () => {
           </span>
         }
       >
-        <div className="px-4 py-3 flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-[13px] font-medium text-[#f4f4f5]">Database path</div>
-            <div className="font-mono-num text-[11.5px] text-[#71717a] mt-0.5 truncate">
+            <div className="text-[13.5px] font-medium text-[#f4f4f5]">Database path</div>
+            <div className="font-mono-num text-[11.5px] text-[#71717a] mt-1 truncate">
               {snapshot.dataDir || "~/.t3/userdata"}
             </div>
           </div>
           <span className="text-[11px] text-[#71717a] shrink-0">Read-only WAL</span>
         </div>
 
-        <div className="px-4 py-3 flex items-center gap-2">
+        <div className="px-5 py-3.5 flex items-center gap-2.5">
           <input
             type="text"
             value={dataDirDraft}
@@ -157,7 +157,7 @@ export const EnvironmentsTab: React.FC = () => {
           linkedPeers.map((env) => (
             <div
               key={env.id}
-              className="px-4 py-3 flex items-center justify-between gap-3"
+              className="px-5 py-3.5 flex items-center justify-between gap-3"
             >
               <div className="min-w-0">
                 <div className="text-[13px] font-medium text-[#f4f4f5] truncate">

@@ -5,8 +5,38 @@
 @import "@fontsource/dm-sans/400.css";
 @import "@fontsource/dm-sans/500.css";
 @import "@fontsource/dm-sans/600.css";
+@import "@fontsource/plus-jakarta-sans/400.css";
+@import "@fontsource/plus-jakarta-sans/500.css";
+@import "@fontsource/plus-jakarta-sans/600.css";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("../assets/fonts/SFProDisplay-Regular.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("../assets/fonts/SFProDisplay-Medium.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("../assets/fonts/SFProDisplay-Bold.otf") format("opentype");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
 
 :root {
   --font-display: "Instrument Sans", system-ui, -apple-system, sans-serif;
@@ -29,6 +59,7 @@
   --status-running: #22c55e;
   --status-waiting: #eab308;
   --status-error: #ef4444;
+  --status-vm-running: #14b8a6;
 }
 
 @layer base {
@@ -78,9 +109,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: #1d1d21;
@@ -148,6 +179,48 @@
   animation: ticker-slide-in 220ms var(--ease-out) forwards;
 }
 
+@keyframes vm-dot-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.84);
+  }
+}
+
+.vm-dot-pulse {
+  animation: vm-dot-breathe 2.1s ease-in-out infinite;
+}
+
+@keyframes title-marquee-pan {
+  0%,
+  14% {
+    transform: translateX(0);
+  }
+  48%,
+  62% {
+    transform: translateX(var(--marquee-shift, 0px));
+  }
+  92%,
+  100% {
+    transform: translateX(0);
+  }
+}
+
+.title-marquee-active {
+  display: inline-block;
+  white-space: nowrap;
+  will-change: transform;
+  animation: title-marquee-pan var(--marquee-duration, 7s) linear infinite;
+}
+
+.title-marquee-wrap:hover .title-marquee-active {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .popover-enter-down,
   .popover-enter-up {
@@ -155,6 +228,10 @@
   }
   .ticker-swap {
     animation: ticker-fade-in 180ms ease forwards;
+  }
+  .vm-dot-pulse,
+  .title-marquee-active {
+    animation: none;
   }
   .pressable {
     transition: none;

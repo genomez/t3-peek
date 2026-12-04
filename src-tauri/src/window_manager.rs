@@ -84,6 +84,9 @@ pub fn apply_overlay_window_flags(win: &WebviewWindow, settings: &MonitorSetting
     let _ = win.set_shadow(false);
     let _ = win.set_ignore_cursor_events(settings.click_through_locked);
 
+    #[cfg(target_os = "macos")]
+    let _ = win.set_visible_on_all_workspaces(true);
+
     #[cfg(windows)]
     configure_win32_overlay_styles(win, settings.click_through_locked);
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HudPill } from "./HudPill";
-import { ActivitySparkline, ProgressBar, ProgressRing } from "./MicroGauges";
+import { ActivitySparkline, LimitRing, ProgressBar, ProgressRing } from "./MicroGauges";
 import { ThreadPopover } from "./ThreadPopover";
 import {
   PILL_FONT_STACKS,
@@ -8,6 +8,7 @@ import {
   type EnvironmentSummary,
   type MonitorSettings,
   type MonitorSnapshot,
+  type ProviderLimitSummary,
   type TaskbarMetrics,
   type ThreadSummary,
 } from "@/lib/types";
@@ -75,16 +76,13 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
   return (
     <div
       ref={wrapRef}
-      className={cn(
-        "title-marquee-wrap min-w-0 flex-1 overflow-hidden",
-        !shouldScroll && "flex items-center",
-      )}
+      className="title-marquee-wrap min-w-0 flex-1 overflow-hidden flex items-center"
     >
       <span
         ref={textRef}
         className={cn(
-          "font-medium leading-tight",
-          shouldScroll ? "title-marquee-active" : "block truncate",
+          "font-medium leading-none py-[1px]",
+          shouldScroll ? "title-marquee-active" : "block truncate w-full",
         )}
         style={
           {
@@ -165,6 +163,12 @@ function classifyVmDot(env: EnvironmentSummary): VmDotVisual {
   };
 }
 
+function getLimitRingColor(provider: ProviderLimitSummary, usedPercent: number): string {
+  if (provider.quotaReached || usedPercent >= 90) return "#ef4444";
+  if (usedPercent >= 70) return "#eab308";
+  return provider.accentColor || "#38bdf8";
+}
+
 export const OverlayHud: React.FC<OverlayHudProps> = ({
   snapshot,
   settings,
@@ -178,6 +182,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [tickerIndex, setTickerIndex] = useState(0);
   const [tickerPaused, setTickerPaused] = useState(false);
+  const [limitWindowIdx, setLimitWindowIdx] = useState<Record<string, number>>({});
 
   const activeThreads = useMemo(() => {
     const mainThreads = snapshot.threads.filter((t) => !t.isSubagentThread);
@@ -199,7 +204,6 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     return () => clearInterval(id);
   }, [hasRunning]);
 
-  // Smoothly cycle through every active thread every 5s (7s if horizontal marquee scroll is on)
   const cycleMs = settings.scrollThreadTitle ? 7000 : 5000;
   useEffect(() => {
     if (activeThreads.length <= 1 || tickerPaused) return;
@@ -229,15 +233,21 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     snapshot.attentionCount === 0 &&
     activeThreads.length === 0;
 
-  // Dynamic taskbar slimming: shrink cleanly when idle or space-constrained
+  // WAIT is off by default; when toggled on, tight taskbar auto-hides it at 0
   const showWaitPill =
-    settings.showAttentionPill &&
-    (!(isEssential || tightTaskbar) || snapshot.attentionCount > 0);
+    settings.showAttentionPill && (!tightTaskbar || snapshot.attentionCount > 0);
   const showNowPill =
     settings.showTickerPill && !(autoFit && isIdle && !previewMode);
   const showActPill =
     settings.showSparklinePill &&
     !isEssential &&
+    !tightTaskbar &&
+    !(autoFit && isIdle && !previewMode);
+
+  const providerLimits = snapshot.providerLimits ?? [];
+  const showLimitsPill =
+    settings.showProviderLimits &&
+    providerLimits.length > 0 &&
     !tightTaskbar &&
     !(autoFit && isIdle && !previewMode);
 
@@ -278,7 +288,6 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const textMuted = dark ? "rgba(255, 255, 255, 0.54)" : "rgba(12, 17, 29, 0.52)";
   const trackColor = dark ? "rgba(255, 255, 255, 0.14)" : "rgba(12, 17, 29, 0.13)";
 
-  // Always honor the user's exact Label and Value size sliders in every preset
   const labelSize = settings.labelFontSize;
   const valueSize = settings.valueFontSize;
 
@@ -292,7 +301,26 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     onPopoverOpenChange(!popoverOpen);
   };
 
-  const alertHighlight = recentAlert?.kind === "failed" ? "rose" : "none";
+  const handleCycleProviderWindow = (
+    e: React.MouseEvent,
+    providerId: string,
+    windowCount: number,
+  ) => {
+    e.stopPropagation();
+    if (windowCount <= 1) return;
+    setLimitWindowIdx((prev) => ({
+      ...prev,
+      [providerId]: ((prev[providerId] ?? 0) + 1) % windowCount,
+    }));
+  };
+
+  // When WAIT is hidden, gently highlight RUN amber if any thread needs approval
+  const runHighlight =
+    recentAlert?.kind === "failed"
+      ? "rose"
+      : !showWaitPill && snapshot.attentionCount > 0
+        ? "amber"
+        : "none";
 
   const runTooltip = !snapshot.serverOnline
     ? "T3 Code server is offline"
@@ -332,8 +360,10 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const hudCapsule = (
     <div
       className={cn(
-        "flex w-fit select-none",
-        isHorizontal ? "flex-row items-stretch" : "flex-col items-stretch",
+        "flex select-none",
+        isHorizontal
+          ? "w-fit flex-row items-stretch"
+          : "min-w-[276px] max-w-[340px] flex-col items-stretch",
       )}
       style={{
         gap: ultraCompact ? 3 : 4,
@@ -359,7 +389,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           pillOpacity={settings.pillOpacity}
           labelFontSize={labelSize}
           fontFamily={pillFontFamily}
-          highlight={alertHighlight}
+          highlight={runHighlight}
           onClick={handlePillClick}
           title={runTooltip}
         >
@@ -407,7 +437,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               fontFamily: pillFontFamily,
               color: !snapshot.serverOnline
                 ? offlineRed
-                : snapshot.workingCount > 0
+                : snapshot.workingCount > 0 || waitingThreadCount > 0
                   ? textPrimary
                   : textMuted,
             }}
@@ -421,7 +451,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         </HudPill>
       )}
 
-      {/* WAIT — Pending Approvals / User Input */}
+      {/* WAIT — Optional Pending Approvals / User Input (off by default) */}
       {showWaitPill && (
         <HudPill
           label="WAIT"
@@ -460,7 +490,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         </HudPill>
       )}
 
-      {/* NOW — Smooth Rotating Active Thread Carousel + Optional Marquee Scroll */}
+      {/* NOW — Smooth Rotating Active Thread Carousel + Optional Horizontal Scroll */}
       {showNowPill && (
         <HudPill
           label={currentIsWaiting ? "INPUT" : "NOW"}
@@ -487,7 +517,10 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         >
           {currentThread ? (
             <div
-              className="flex items-center gap-1.5 overflow-hidden"
+              className={cn(
+                "flex items-center gap-1.5 overflow-hidden",
+                !isHorizontal && "flex-1 min-w-0",
+              )}
               style={{ width: isHorizontal ? tickerTextWidth : undefined }}
             >
               <div
@@ -500,17 +533,27 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                     backgroundColor: currentIsWaiting ? waitingAmber : runningGreen,
                   }}
                 />
-                <ScrollingTitle
-                  text={currentTitle}
-                  enabled={settings.scrollThreadTitle}
-                  fontSize={Math.max(10, valueSize - 1)}
-                  color={textPrimary}
-                  fontFamily={pillFontFamily}
-                />
+                {isHorizontal ? (
+                  <ScrollingTitle
+                    text={currentTitle}
+                    enabled={settings.scrollThreadTitle}
+                    fontSize={Math.max(10, valueSize - 1)}
+                    color={textPrimary}
+                    fontFamily={pillFontFamily}
+                  />
+                ) : (
+                  <ScrollingTitle
+                    text={currentTitle}
+                    enabled={settings.scrollThreadTitle}
+                    fontSize={Math.max(10.5, valueSize - 0.5)}
+                    color={textPrimary}
+                    fontFamily={pillFontFamily}
+                  />
+                )}
               </div>
               {activeThreads.length > 1 && (
                 <span
-                  className="tabular-nums shrink-0"
+                  className="tabular-nums shrink-0 leading-none"
                   style={{
                     fontSize: Math.max(9.5, valueSize - 2),
                     fontFamily: pillFontFamily,
@@ -521,7 +564,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                 </span>
               )}
               <span
-                className="tabular-nums shrink-0"
+                className="tabular-nums shrink-0 leading-none"
                 style={{
                   fontSize: Math.max(9.5, valueSize - 2),
                   fontFamily: pillFontFamily,
@@ -533,6 +576,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
             </div>
           ) : (
             <span
+              className="leading-none"
               style={{
                 fontSize: Math.max(10, valueSize - 1),
                 fontFamily: pillFontFamily,
@@ -542,6 +586,80 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               Idle
             </span>
           )}
+        </HudPill>
+      )}
+
+      {/* LIM — Interactive Circular Provider Limit Rings (click any ring to toggle 5h / 7d) */}
+      {showLimitsPill && (
+        <HudPill
+          label="LIM"
+          horizontal={isHorizontal}
+          compact={compact}
+          ultraCompact={ultraCompact}
+          dark={dark}
+          pillOpacity={settings.pillOpacity}
+          labelFontSize={labelSize}
+          fontFamily={pillFontFamily}
+          highlight={providerLimits.some((p) => p.quotaReached) ? "rose" : "none"}
+          title="Provider limits — click any ring to switch between 5h and 7d windows"
+        >
+          <div className="flex items-center gap-2.5 flex-wrap justify-end">
+            {providerLimits.slice(0, 4).map((prov) => {
+              const winCount = prov.windows.length;
+              const activeIdx = winCount > 0 ? (limitWindowIdx[prov.id] ?? 0) % winCount : 0;
+              const activeWin = prov.windows[activeIdx];
+              if (!activeWin) return null;
+              const nextWin = winCount > 1 ? prov.windows[(activeIdx + 1) % winCount] : null;
+              const ringColor = getLimitRingColor(prov, activeWin.usedPercent);
+              const tip = [
+                `${prov.label} · ${activeWin.label} ${activeWin.isExact ? "limit" : "usage"}`,
+                activeWin.detail,
+                nextWin ? `Click ring to switch to ${nextWin.label}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n");
+
+              return (
+                <button
+                  key={prov.id}
+                  type="button"
+                  onClick={(e) => handleCycleProviderWindow(e, prov.id, winCount)}
+                  title={tip}
+                  className="pressable inline-flex items-center gap-1 rounded-full bg-transparent border-0 p-0 cursor-pointer outline-none"
+                >
+                  <LimitRing
+                    usedPercent={activeWin.usedPercent}
+                    size={Math.max(13, Math.round(valueSize * 1.12))}
+                    strokeColor={ringColor}
+                    trackColor={trackColor}
+                  />
+                  <span
+                    className="tabular-nums font-medium leading-none"
+                    style={{
+                      fontSize: Math.max(9.5, valueSize - 2),
+                      fontFamily: pillFontFamily,
+                      color:
+                        prov.quotaReached || activeWin.usedPercent >= 90
+                          ? offlineRed
+                          : textPrimary,
+                    }}
+                  >
+                    {prov.shortLabel}
+                  </span>
+                  <span
+                    className="tabular-nums leading-none"
+                    style={{
+                      fontSize: Math.max(9, valueSize - 3),
+                      fontFamily: pillFontFamily,
+                      color: textMuted,
+                    }}
+                  >
+                    {activeWin.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </HudPill>
       )}
 

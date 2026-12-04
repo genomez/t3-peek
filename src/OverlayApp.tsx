@@ -73,8 +73,11 @@ export const OverlayApp: React.FC = () => {
     settings.pillFont,
     settings.labelFontSize,
     settings.valueFontSize,
+    settings.showProviderLimits,
+    settings.showAttentionPill,
     settings.taskbarAutoFit,
     settings.pillShadow,
+    snapshot.providerLimits?.length,
     taskbarMetrics.availableWidth,
   ]);
 

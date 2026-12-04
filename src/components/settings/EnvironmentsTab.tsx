@@ -154,10 +154,10 @@ export const EnvironmentsTab: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex items-center gap-3.5 shrink-0">
+              <div className="flex items-center flex-wrap justify-end gap-x-3.5 gap-y-1.5 max-w-[300px] shrink-0">
                 {prov.windows.map((win) => {
                   const ringColor =
-                    prov.quotaReached || win.usedPercent >= 90
+                    win.usedPercent >= 90
                       ? "#ef4444"
                       : win.usedPercent >= 70
                         ? "#eab308"
@@ -170,7 +170,7 @@ export const EnvironmentsTab: React.FC = () => {
                     >
                       <LimitRing
                         usedPercent={win.usedPercent}
-                        exhausted={prov.quotaReached || win.usedPercent >= 100}
+                        exhausted={win.usedPercent >= 100}
                         size={16}
                         strokeColor={ringColor}
                         trackColor="rgba(255,255,255,0.12)"

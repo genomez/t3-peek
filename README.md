@@ -10,18 +10,19 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/hero-banner.png" width="100%" alt="T3 Peek floating HUD, thread drawer, and Windows taskbar dock on desktop wallpaper" />
+  <img src="docs/screenshots/hero-banner.png" width="100%" alt="T3 Peek floating HUD and thread drawer on desktop wallpaper" />
 </p>
 
 ## What it shows
 
 T3 Peek reads T3 Code's local `statev2.sqlite` in read-only WAL mode (`SQLITE_OPEN_READ_ONLY`) and optionally polls remote cloud VMs over read-only SSH.
 
-- **RUN**: Count of active threads with a per-thread segmented ring or bar. Each segment is one active thread (green = running, amber = waiting on you).
-- **WAIT**: Pending approvals and questions. Auto-hides at zero in Essential mode and tight taskbars, then pops in amber when a thread needs input.
-- **NOW**: Active thread title and elapsed time. Cycles through all running threads every 5 seconds (hover to pause), with an optional horizontal scroll for long titles.
+- **RUN**: Active thread count with a per-thread segmented ring or bar. Each segment is one active thread (green = running, amber = waiting on you).
+- **NOW**: Active thread title and elapsed time. Cycles through all running threads every 5 seconds (hover to pause), with optional horizontal scrolling for long titles.
+- **LIM**: Circular usage and quota rings for each provider configured in T3 Code (Antigravity, Claude, Codex, and custom instances). Click any ring to toggle between its rolling windows (`5h`, `7d`, or provider-specific windows).
 - **ACT**: Rolling 2.5-minute waveform of tool calls, file edits, and turn items, paired with actions per minute (`/m`).
 - **VM**: One dot per connected cloud VM or T3 Connect peer. Green = connected, pulsing teal = running a thread, yellow = connection issue or waiting, red = error.
+- **WAIT** *(optional, off by default)*: Dedicated pending-approval counter you can turn on in Display settings. When hidden, waiting threads still show amber in `RUN` and `NOW`.
 
 Click any pill to open the thread drawer and jump straight into that thread in T3 Code.
 

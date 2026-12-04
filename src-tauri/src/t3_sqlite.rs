@@ -567,7 +567,8 @@ fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
     let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(1)) else {
         return false;
     };
-    rows.flatten().any(|name| name == column)
+    let found = rows.flatten().any(|name| name == column);
+    found
 }
 
 fn extract_model_from_json(raw: &str) -> Option<String> {

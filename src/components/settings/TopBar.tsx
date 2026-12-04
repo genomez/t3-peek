@@ -1,7 +1,7 @@
 import React from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, X } from "lucide-react";
-import { HearthMark } from "@/components/overlay/MicroGauges";
+import logoUrl from "@/assets/logo.png";
 import { ToggleSwitch } from "@/components/ui/Controls";
 import { isTauriRuntime } from "@/lib/tauri";
 import { useMonitorStore } from "@/stores/monitor-store";
@@ -28,18 +28,28 @@ export const TopBar: React.FC = () => {
   return (
     <header
       onMouseDown={handleMouseDown}
-      className="h-[48px] shrink-0 select-none border-b border-[rgba(255,255,255,0.08)] bg-[#101012] px-5 flex items-center justify-between cursor-grab active:cursor-grabbing"
+      className="h-[54px] shrink-0 select-none border-b border-[rgba(255,255,255,0.08)] bg-[#101012] px-6 flex items-center justify-between cursor-grab active:cursor-grabbing"
     >
-      <div className="flex items-center gap-2.5">
-        <HearthMark size={20} dotColor={dotColor} />
-        <span className="font-display text-[14px] font-medium text-[#f4f4f5]">
-          T3 Hearth
+      <div className="flex items-center gap-3">
+        <img
+          src={logoUrl}
+          alt="T3 Peek"
+          className="h-6 w-6 rounded-[6px] object-contain shrink-0"
+          draggable={false}
+        />
+        <span className="font-display text-[14.5px] font-semibold tracking-[-0.01em] text-[#f4f4f5]">
+          T3 Peek
         </span>
+        <span
+          className="h-1.5 w-1.5 rounded-full shrink-0"
+          style={{ backgroundColor: dotColor }}
+          title={snapshot.serverOnline ? "Connected to T3 Code" : "T3 Code offline"}
+        />
       </div>
 
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2">
-          <span className="text-[12px] text-[#a1a1aa]">HUD</span>
+      <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2.5">
+          <span className="text-[12.5px] text-[#a1a1aa]">HUD</span>
           <ToggleSwitch
             checked={settings.overlayVisible}
             onCheckedChange={(v) => void updateSettings({ overlayVisible: v })}

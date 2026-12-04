@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/saim-x/t3-monitor/releases/latest"><strong>Download Latest Release</strong></a>
+  <a href="https://github.com/saim-x/t3-peek/releases/latest"><strong>Download Latest Release</strong></a>
   &nbsp;·&nbsp;
   Windows 10/11 &amp; macOS 12+
   &nbsp;·&nbsp;
@@ -23,7 +23,7 @@
 
 ## Download & Install
 
-Grab the installer for your system from [**GitHub Releases**](https://github.com/saim-x/t3-monitor/releases/latest):
+Grab the installer for your system from [**GitHub Releases**](https://github.com/saim-x/t3-peek/releases/latest):
 
 | Platform | Download | Size |
 | --- | --- | --- |

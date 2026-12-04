@@ -23,6 +23,16 @@
 
 ## Download & Install
 
+### Install with your AI agent
+
+Paste this prompt into T3 Code (or any coding agent) to download and install the right build for your machine automatically:
+
+```text
+Install T3 Peek from the latest GitHub release at https://github.com/saim-x/t3-peek/releases/latest. Detect my OS and CPU architecture: on Windows x64 download the latest `T3.Peek_*_x64-setup.exe` and launch the installer; on macOS download the matching `.dmg` (`aarch64` for Apple Silicon or `x64` for Intel), copy `T3 Peek.app` to `/Applications`, clear the quarantine attribute with `xattr -cr "/Applications/T3 Peek.app"`, and open it.
+```
+
+### Manual download
+
 Grab the installer for your system from [**GitHub Releases**](https://github.com/saim-x/t3-peek/releases/latest):
 
 | Platform | Download | Size |
@@ -31,7 +41,7 @@ Grab the installer for your system from [**GitHub Releases**](https://github.com
 | **macOS (Apple Silicon)** | `T3.Peek_*_aarch64.dmg` | **5.8 MB** |
 | **macOS (Intel)** | `T3.Peek_*_x64.dmg` | **6.1 MB** |
 
-Launch **T3 Peek** and it automatically detects your local [T3 Code](https://t3.codes) installation — no setup required.
+Launch **T3 Peek** and it automatically detects your local [T3 Code](https://t3.codes) installation with no extra setup.
 
 - **Windows SmartScreen:** Because T3 Peek is an independent open-source app without a paid EV certificate, Windows may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway**.
 - **macOS Gatekeeper:** If macOS blocks the app on first open, right-click **T3 Peek.app → Open** (or run `xattr -cr "/Applications/T3 Peek.app"`).
@@ -41,12 +51,12 @@ Launch **T3 Peek** and it automatically detects your local [T3 Code](https://t3.
 
 Click any part of the HUD to open the **Threads** drawer and jump straight to any thread in T3 Code.
 
-- **RUN** — Active thread count with a segmented ring or bar (one segment per active thread: green = running, amber = waiting on you).
-- **NOW** — Current thread title and elapsed time. Smoothly rotates across all running threads every 5 seconds (hover to pause), with optional horizontal title scrolling.
-- **LIM** — Live quota rings for every provider configured in T3 Code (Antigravity, Claude, Codex, and custom instances). Click any ring to switch between its rolling windows (`5h` / `7d`).
-- **ACT** — Live 2.5-minute activity waveform and actions per minute (`/m`).
-- **VM** — One status dot per connected cloud VM or linked T3 machine: green = connected, pulsing teal = running a thread, yellow = issue or waiting, red = offline/error.
-- **WAIT** *(optional)* — Off by default to keep the pill uncluttered; enable it in **Display** settings if you want a dedicated approval counter.
+- **RUN:** Active thread count with a segmented ring or bar (one segment per active thread: green = running, amber = waiting on you).
+- **NOW:** Current thread title and elapsed time. Smoothly rotates across all running threads every 5 seconds (hover to pause), with optional horizontal title scrolling.
+- **LIM:** Live quota rings for every provider configured in T3 Code (Antigravity, Claude, Codex, and custom instances). Click any ring to switch between its rolling windows (`5h` / `7d`).
+- **ACT:** Live 2.5-minute activity waveform and actions per minute (`/m`).
+- **VM:** One status dot per connected cloud VM or linked T3 machine: green = connected, pulsing teal = running a thread, yellow = issue or waiting, red = offline/error.
+- **WAIT** *(optional):* Off by default to keep the pill uncluttered; enable it in **Display** settings if you want a dedicated approval counter.
 
 <p align="center">
   <img src="docs/screenshots/hud-modes-gallery.png" width="100%" alt="T3 Peek Dark floating, Light floating, and Essential compact modes" />
@@ -54,12 +64,12 @@ Click any part of the HUD to open the **Threads** drawer and jump straight to an
 
 ## Made to stay out of your way
 
-- **Windows taskbar dock** — Sits cleanly beside your system tray, auto-fits to available space, and shrinks when idle.
-- **Essential & Standard presets** — Pick a minimal bar (`RUN`, `NOW`, `VM`) or the full HUD, then toggle individual modules on or off.
-- **Dark & Light themes** — Adjustable opacity, ring or bar gauges, toggleable pill shadow, vertical or horizontal layout, and click-through lock.
-- **Clean typography** — Choose from bundled fonts with adjustable label and value sizes.
-- **Quiet notifications** — Optional desktop banners and subtle chimes when a thread finishes, fails, or needs approval.
-- **Private & read-only** — Reads your local T3 Code data in read-only mode. Zero telemetry, zero accounts, zero cloud sync.
+- **Windows taskbar dock:** Sits cleanly beside your system tray, auto-fits to available space, and shrinks when idle.
+- **Essential & Standard presets:** Pick a minimal bar (`RUN`, `NOW`, `VM`) or the full HUD, then toggle individual modules on or off.
+- **Dark & Light themes:** Adjustable opacity, ring or bar gauges, toggleable pill shadow, vertical or horizontal layout, and click-through lock.
+- **Clean typography:** Choose from bundled fonts with adjustable label and value sizes.
+- **Quiet notifications:** Optional desktop banners and subtle chimes when a thread finishes, fails, or needs approval.
+- **Private & read-only:** Reads your local T3 Code data in read-only mode. Zero telemetry, zero accounts, zero cloud sync.
 
 <p align="center">
   <img src="docs/screenshots/settings-showcase.png" width="100%" alt="T3 Peek Settings window" />

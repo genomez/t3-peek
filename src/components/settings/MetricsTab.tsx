@@ -10,17 +10,17 @@ export const MetricsTab: React.FC = () => {
   const applyPreset = useMonitorStore((s) => s.applyPreset);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* Compact Essential vs Standard Presets */}
       <SettingsGroup
         title="HUD preset"
         action={
           settings.hudPreset === "custom" ? (
-            <span className="text-[11px] text-[#71717a]">Custom modules</span>
+            <span className="text-[11.5px] text-[#71717a]">Custom modules</span>
           ) : undefined
         }
       >
-        <div className="grid grid-cols-2 gap-2.5 p-3.5">
+        <div className="grid grid-cols-2 gap-3 p-4">
           {(
             [
               {
@@ -42,14 +42,14 @@ export const MetricsTab: React.FC = () => {
                 type="button"
                 onClick={() => void applyPreset(preset.id)}
                 className={cn(
-                  "pressable rounded-[9px] bg-[#1c1c20] p-3 text-left cursor-pointer transition-colors",
+                  "pressable rounded-[10px] bg-[#1c1c20] p-3.5 text-left cursor-pointer transition-colors",
                   active
                     ? "ring-[1.5px] ring-[#f4f4f5] text-[#f4f4f5]"
                     : "ring-1 ring-[rgba(255,255,255,0.08)] text-[#a1a1aa] hover:text-[#f4f4f5] hover:ring-[rgba(255,255,255,0.16)]",
                 )}
               >
-                <div className="text-[13px] font-medium text-[#f4f4f5]">{preset.title}</div>
-                <div className="text-[11.5px] text-[#71717a] mt-1 leading-snug">
+                <div className="text-[13.5px] font-medium text-[#f4f4f5]">{preset.title}</div>
+                <div className="text-[12px] text-[#71717a] mt-1.5 leading-relaxed">
                   {preset.desc}
                 </div>
               </button>
@@ -107,6 +107,19 @@ export const MetricsTab: React.FC = () => {
             />
           }
         />
+        {settings.showTickerPill && (
+          <SettingRow
+            label="Scroll long thread titles"
+            hint="Gently pans overflowing thread names horizontally so you can read the full title"
+            control={
+              <ToggleSwitch
+                checked={settings.scrollThreadTitle}
+                onCheckedChange={(v) => void updateSettings({ scrollThreadTitle: v })}
+                ariaLabel="Toggle horizontal scrolling for long thread titles"
+              />
+            }
+          />
+        )}
         <SettingRow
           label="Activity graph"
           hint="Live 2.5-min waveform of tool calls, file edits & turn updates per minute"
@@ -122,7 +135,7 @@ export const MetricsTab: React.FC = () => {
         />
         <SettingRow
           label="Cloud VMs"
-          hint="Shows connection state (On/Off) and live running or waiting threads on remote VMs"
+          hint="One dot per VM — green connected, teal pulsing when running, yellow issue, red error"
           control={
             <ToggleSwitch
               checked={settings.showRemoteBadge}
@@ -136,8 +149,8 @@ export const MetricsTab: React.FC = () => {
       </SettingsGroup>
 
       <SettingsGroup title="Polling">
-        <div className="px-4 py-3 space-y-2">
-          <div className="flex items-center justify-between text-[13px]">
+        <div className="px-5 py-4 space-y-2.5">
+          <div className="flex items-center justify-between text-[13.5px]">
             <span className="font-medium text-[#f4f4f5]">Refresh interval</span>
             <span className="font-mono-num text-[12px] text-[#a1a1aa]">
               {(settings.pollingIntervalMs / 1000).toFixed(1)}s

@@ -422,18 +422,23 @@ fn parse_cached_usage_windows(
         return Vec::new();
     }
 
-    // Count how many windows share each base duration (e.g. Antigravity has both `3p-5h` and `gemini-5h`)
-    let mut duration_counts: HashMap<String, usize> = HashMap::new();
-    let base_durations: Vec<String> = raw_windows
-        .iter()
-        .map(|w| infer_window_duration_label(w))
-        .collect();
-    for d in &base_durations {
-        *duration_counts.entry(d.clone()).or_insert(0) += 1;
+    // Group sub-buckets that share the same rolling duration (e.g. Antigravity's
+    // "Gemini · 5-hour" and "Claude & GPT (shared) · 5-hour") into one clean window per
+    // duration (`5h`, `7d`, etc.) so the pill stays a clean duration toggle without
+    // cryptic bucket prefixes, while preserving the full per-bucket breakdown in `detail`.
+    struct BucketEntry {
+        label: String,
+        used_percent: f64,
+        resets_at: Option<DateTime<Utc>>,
+    }
+    struct DurationGroup {
+        kind_rank: u8,
+        duration_label: String,
+        buckets: Vec<BucketEntry>,
     }
 
-    let mut ranked: Vec<(u8, i64, String, ProviderLimitWindow)> = Vec::new();
-    for (idx, w) in raw_windows.iter().enumerate() {
+    let mut groups: BTreeMap<String, DurationGroup> = BTreeMap::new();
+    for w in raw_windows {
         let Some(used_raw) = w.used_percent else {
             continue;
         };
@@ -449,39 +454,14 @@ fn parse_cached_usage_windows(
         } else {
             used_raw.clamp(0.0, 100.0)
         };
+        let active_reset = reset_dt.filter(|dt| *dt > now);
 
-        let base_dur = &base_durations[idx];
-        let needs_prefix = duration_counts.get(base_dur).copied().unwrap_or(0) > 1;
-        let compact_label = if needs_prefix {
-            match infer_bucket_prefix(w) {
-                Some(prefix) => format!("{prefix} {base_dur}"),
-                None => base_dur.clone(),
-            }
-        } else {
-            base_dur.clone()
-        };
-
-        let raw_title = w
-            .label
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&compact_label);
-        let pct_int = used_pct.round() as u32;
-        let detail = if let Some(dt) = reset_dt.filter(|dt| *dt > now) {
-            format!(
-                "{raw_title} · {pct_int}% used · resets in {}",
-                format_countdown(dt - now)
-            )
-        } else {
-            format!("{raw_title} · {pct_int}% used")
-        };
-
+        let duration_label = infer_window_duration_label(w);
         let kind_rank = match w.kind.as_deref() {
             Some("session") => 0,
             Some("weekly") => 1,
             _ => {
-                if base_dur.ends_with('h') || base_dur.ends_with('m') {
+                if duration_label.ends_with('h') || duration_label.ends_with('m') {
                     0
                 } else {
                     1
@@ -489,31 +469,76 @@ fn parse_cached_usage_windows(
             }
         };
 
-        let win_id = w
-            .id
-            .clone()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| compact_label.clone());
+        let bucket_label = w
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&duration_label)
+            .to_string();
 
-        ranked.push((
-            kind_rank,
-            -(used_pct * 100.0).round() as i64,
-            win_id.clone(),
-            ProviderLimitWindow {
-                id: win_id,
-                label: compact_label,
-                used_percent: used_pct.round(),
-                resets_at: reset_dt.filter(|dt| *dt > now).map(|dt| dt.to_rfc3339()),
-                is_exact: true,
-                detail,
-            },
-        ));
+        let group = groups
+            .entry(duration_label.clone())
+            .or_insert_with(|| DurationGroup {
+                kind_rank,
+                duration_label: duration_label.clone(),
+                buckets: Vec::new(),
+            });
+        group.kind_rank = group.kind_rank.min(kind_rank);
+        group.buckets.push(BucketEntry {
+            label: bucket_label,
+            used_percent: used_pct,
+            resets_at: active_reset,
+        });
     }
 
-    // Order: 5h/session windows first (highest usage first so active bucket shows by default),
-    // then 7d/weekly windows (highest usage first).
-    ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
-    ranked.into_iter().map(|(_, _, _, w)| w).collect()
+    let mut ordered: Vec<DurationGroup> = groups.into_values().collect();
+    ordered.sort_by(|a, b| {
+        a.kind_rank
+            .cmp(&b.kind_rank)
+            .then_with(|| a.duration_label.cmp(&b.duration_label))
+    });
+
+    ordered
+        .into_iter()
+        .map(|mut group| {
+            // Sort sub-buckets highest-usage first so the binding (highest) bucket drives the ring
+            // and appears first in the hover tooltip breakdown.
+            group.buckets.sort_by(|a, b| {
+                b.used_percent
+                    .total_cmp(&a.used_percent)
+                    .then_with(|| a.label.cmp(&b.label))
+            });
+
+            let binding = &group.buckets[0];
+            let detail_parts: Vec<String> = group
+                .buckets
+                .iter()
+                .map(|b| {
+                    let pct_int = b.used_percent.round() as u32;
+                    if let Some(dt) = b.resets_at {
+                        format!(
+                            "{}: {}% (resets in {})",
+                            b.label,
+                            pct_int,
+                            format_countdown(dt - now)
+                        )
+                    } else {
+                        format!("{}: {}%", b.label, pct_int)
+                    }
+                })
+                .collect();
+
+            ProviderLimitWindow {
+                id: group.duration_label.clone(),
+                label: group.duration_label,
+                used_percent: binding.used_percent.round(),
+                resets_at: binding.resets_at.map(|dt| dt.to_rfc3339()),
+                is_exact: true,
+                detail: detail_parts.join(" · "),
+            }
+        })
+        .collect()
 }
 
 fn infer_window_duration_label(w: &CachedUsageWindow) -> String {
@@ -532,47 +557,6 @@ fn infer_window_duration_label(w: &CachedUsageWindow) -> String {
         "7d".to_string()
     } else {
         "5h".to_string()
-    }
-}
-
-fn infer_bucket_prefix(w: &CachedUsageWindow) -> Option<String> {
-    let id_low = w.id.as_deref().unwrap_or("").to_ascii_lowercase();
-    let label_low = w.label.as_deref().unwrap_or("").to_ascii_lowercase();
-
-    if id_low.starts_with("gemini") || label_low.starts_with("gemini") {
-        return Some("G".to_string());
-    }
-    if id_low.starts_with("3p") || label_low.contains("claude & gpt") || label_low.contains("shared")
-    {
-        return Some("3P".to_string());
-    }
-    if id_low.contains("opus") || label_low.contains("opus") {
-        return Some("OP".to_string());
-    }
-    if id_low.contains("sonnet") || label_low.contains("sonnet") {
-        return Some("SN".to_string());
-    }
-    if id_low.starts_with("claude") || label_low.starts_with("claude") {
-        return Some("CL".to_string());
-    }
-    if id_low.starts_with("codex") || label_low.starts_with("codex") {
-        return Some("CX".to_string());
-    }
-
-    let fallback: String = w
-        .id
-        .as_deref()
-        .or(w.label.as_deref())
-        .unwrap_or("")
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .take(2)
-        .collect::<String>()
-        .to_ascii_uppercase();
-    if fallback.is_empty() {
-        None
-    } else {
-        Some(fallback)
     }
 }
 
@@ -1078,16 +1062,16 @@ mod tests {
         ];
 
         let parsed = parse_cached_usage_windows(&raw, now);
-        assert_eq!(parsed.len(), 4);
-        assert_eq!(parsed[0].label, "G 5h");
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].label, "5h");
         assert_eq!(parsed[0].used_percent, 6.0);
         assert!(parsed[0].is_exact);
-        assert_eq!(parsed[1].label, "3P 5h");
-        assert_eq!(parsed[1].used_percent, 0.0);
-        assert_eq!(parsed[2].label, "G 7d");
-        assert_eq!(parsed[2].used_percent, 40.0);
-        assert_eq!(parsed[3].label, "3P 7d");
-        assert_eq!(parsed[3].used_percent, 0.0);
+        assert!(parsed[0].detail.contains("Gemini · 5-hour: 6%"));
+        assert!(parsed[0].detail.contains("Claude & GPT (shared) · 5-hour: 0%"));
+        assert_eq!(parsed[1].label, "7d");
+        assert_eq!(parsed[1].used_percent, 40.0);
+        assert!(parsed[1].detail.contains("Gemini · Weekly: 40%"));
+        assert!(parsed[1].detail.contains("Claude & GPT (shared) · Weekly: 0%"));
     }
 
     #[test]

@@ -31,6 +31,7 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
   previewMode = false,
 }) => {
   const [filter, setFilter] = useState<FilterTab>("all");
+  const platform = useMonitorStore((s) => s.platform);
   const availableUpdate = useMonitorStore((s) => s.availableUpdate);
   const updateStatus = useMonitorStore((s) => s.updateStatus);
   const installAvailableUpdate = useMonitorStore((s) => s.installAvailableUpdate);
@@ -47,19 +48,27 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
     [remoteEnvs.length, snapshot.threads],
   );
 
+  const mainThreads = useMemo(
+    () => snapshot.threads.filter((t) => !t.isSubagentThread),
+    [snapshot.threads],
+  );
+
+  const activeThreads = useMemo(
+    () => mainThreads.filter((t) => t.status === "running" || t.status === "waiting"),
+    [mainThreads],
+  );
+
+  const waitingThreads = useMemo(
+    () => mainThreads.filter((t) => t.pendingRequestCount > 0 || t.status === "waiting"),
+    [mainThreads],
+  );
+
   const visibleThreads = useMemo(() => {
-    const mainThreads = snapshot.threads.filter((t) => !t.isSubagentThread);
-    if (filter === "active") {
-      return mainThreads.filter((t) => t.status === "running" || t.status === "waiting");
-    }
-    if (filter === "waiting") {
-      return mainThreads.filter((t) => t.pendingRequestCount > 0 || t.status === "waiting");
-    }
-    if (filter === "cloud") {
-      return mainThreads.filter((t) => t.isRemote);
-    }
+    if (filter === "active") return activeThreads;
+    if (filter === "waiting") return waitingThreads;
+    if (filter === "cloud") return mainThreads.filter((t) => t.isRemote);
     return mainThreads.slice(0, 10);
-  }, [filter, snapshot.threads]);
+  }, [activeThreads, filter, mainThreads, waitingThreads]);
 
   const handleOpenThread = (t: ThreadSummary) => {
     if (previewMode) return;
@@ -95,7 +104,7 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
         <div className="flex items-baseline gap-2.5 min-w-0">
           <span className="font-display text-[13.5px] font-medium">Threads</span>
           <span className="font-mono-num text-[11px]" style={{ color: textMuted }}>
-            {snapshot.workingCount} active · {snapshot.completedTodayCount} today
+            {activeThreads.length} active · {snapshot.completedTodayCount} today
           </span>
         </div>
         <button
@@ -149,8 +158,8 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
         {(
           [
             ["all", "All"],
-            ["active", `Active (${snapshot.workingCount})`],
-            ["waiting", `Waiting (${snapshot.attentionCount})`],
+            ["active", `Active (${activeThreads.length})`],
+            ["waiting", `Waiting (${waitingThreads.length})`],
             ...(hasRemote ? [["cloud", "Cloud"]] : []),
           ] as [FilterTab, string][]
         ).map(([key, label]) => {
@@ -356,7 +365,11 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
                   className="hover:underline cursor-pointer"
                   style={{ color: textSecondary }}
                 >
-                  {settings.placementMode === "taskbar" ? "Float" : "Dock to taskbar"}
+                  {settings.placementMode === "taskbar"
+                    ? "Float"
+                    : platform === "macos"
+                      ? "Dock below menu bar"
+                      : "Dock to taskbar"}
                 </button>
               )}
             </>

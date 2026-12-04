@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { emit, listen } from "@tauri-apps/api/event";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { playAlertCue } from "@/lib/sound";
@@ -136,6 +137,16 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
       }
     });
 
+    // Keep availableUpdate in sync across both Settings and Overlay HUD windows
+    const unlistenUpdate = isTauriRuntime()
+      ? await listen<AvailableUpdateInfo | null>("t3-update-available", (ev) => {
+          set({
+            availableUpdate: ev.payload,
+            updateStatus: ev.payload ? "available" : "idle",
+          });
+        })
+      : () => {};
+
     let startupUpdateTimer: ReturnType<typeof setTimeout> | null = null;
     let periodicUpdateTimer: ReturnType<typeof setInterval> | null = null;
     if (options?.checkUpdates && isTauriRuntime()) {
@@ -156,6 +167,7 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
       unlistenSnap();
       unlistenSettings();
       unlistenAlerts();
+      unlistenUpdate();
       if (alertTimer) clearTimeout(alertTimer);
       if (startupUpdateTimer) clearTimeout(startupUpdateTimer);
       if (periodicUpdateTimer) clearInterval(periodicUpdateTimer);
@@ -266,15 +278,17 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
         typeof localStorage !== "undefined"
           ? localStorage.getItem("t3-peek-dismissed-update")
           : null;
+      const info: AvailableUpdateInfo = {
+        version: update.version,
+        body: update.body,
+        date: update.date,
+      };
       set({
-        availableUpdate: {
-          version: update.version,
-          body: update.body,
-          date: update.date,
-        },
+        availableUpdate: info,
         updateStatus: "available",
         updateMessage: `T3 Peek v${update.version} is ready to install`,
       });
+      void emit("t3-update-available", info);
       // Automatically surface the update prompt on app open or OS startup (once per new version)
       if (silent && dismissedVersion !== update.version) {
         void openSettingsWindowIpc();
@@ -352,6 +366,9 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
       localStorage.setItem("t3-peek-dismissed-update", ver);
     }
     set({ availableUpdate: null, updateStatus: "idle" });
+    if (isTauriRuntime()) {
+      void emit("t3-update-available", null);
+    }
   },
 
   clearRecentAlert: () => set({ recentAlert: null }),

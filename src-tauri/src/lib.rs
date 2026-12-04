@@ -132,6 +132,9 @@ async fn telemetry_loop(app: tauri::AppHandle) {
     let mut remote_cache = RemoteVmCache::default();
     let mut last_linked_probe: Option<Instant> = None;
     let mut cached_linked_envs = Vec::new();
+    let mut last_peer_ssh_discovery: Option<Instant> = None;
+    let mut peer_ssh_bindings: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     let mut last_limits_probe: Option<Instant> = None;
     let mut cached_provider_limits = Vec::new();
 
@@ -185,6 +188,80 @@ async fn telemetry_loop(app: tauri::AppHandle) {
                     }
                 } else {
                     snapshot.environments.push(peer.clone());
+                }
+            }
+
+            // Auto-discover ~/.ssh/config hosts matching linked T3 peers (e.g. t3-code-connector -> t3-oci)
+            let linked_peer_ids: Vec<String> = snapshot
+                .environments
+                .iter()
+                .filter(|e| e.kind == "linked_peer")
+                .map(|e| e.id.clone())
+                .collect();
+            let should_discover_ssh = !linked_peer_ids.is_empty()
+                && last_peer_ssh_discovery
+                    .map(|t| t.elapsed() >= Duration::from_secs(60))
+                    .unwrap_or(true);
+            if should_discover_ssh {
+                last_peer_ssh_discovery = Some(Instant::now());
+                let found = remote_vm::discover_peer_ssh_bindings(&linked_peer_ids).await;
+                for (pid, alias) in found {
+                    peer_ssh_bindings.insert(pid, alias);
+                }
+            }
+
+            // Poll each auto-bound linked peer every 4s for live cloud threads & running counts
+            let bound_peers: Vec<(String, String, String)> = snapshot
+                .environments
+                .iter()
+                .filter(|e| e.kind == "linked_peer")
+                .filter_map(|e| {
+                    peer_ssh_bindings
+                        .get(&e.id)
+                        .map(|alias| (e.id.clone(), e.label.clone(), alias.clone()))
+                })
+                .collect();
+
+            for (peer_id, peer_label, ssh_alias) in bound_peers {
+                // Skip if user already configured this exact SSH target manually in remote_vms
+                if settings
+                    .remote_vms
+                    .iter()
+                    .any(|v| v.enabled && v.ssh_target.eq_ignore_ascii_case(&ssh_alias))
+                {
+                    continue;
+                }
+                let cache_key = format!("peer:{peer_id}");
+                let stale = remote_cache
+                    .entries
+                    .get(&cache_key)
+                    .map(|c| c.fetched_at.elapsed() >= Duration::from_secs(4))
+                    .unwrap_or(true);
+                if stale {
+                    let res =
+                        remote_vm::poll_linked_peer_via_ssh(&peer_id, &peer_label, &ssh_alias)
+                            .await;
+                    remote_cache.entries.insert(cache_key.clone(), res);
+                }
+                if let Some(entry) = remote_cache.entries.get(&cache_key) {
+                    if let Some(env_mut) =
+                        snapshot.environments.iter_mut().find(|e| e.id == peer_id)
+                    {
+                        env_mut.working_count = entry.env_summary.working_count;
+                        env_mut.attention_count = entry.env_summary.attention_count;
+                        env_mut.ssh_host = Some(ssh_alias);
+                        if entry.env_summary.status == "online" {
+                            env_mut.status = "online".to_string();
+                        }
+                        if entry.env_summary.last_updated_at.is_some() {
+                            env_mut.last_updated_at = entry.env_summary.last_updated_at.clone();
+                        }
+                    }
+                    snapshot.working_count += entry.env_summary.working_count;
+                    snapshot.attention_count += entry.env_summary.attention_count;
+                    snapshot.subagent_active_count += entry.subagent_active_count;
+                    snapshot.workflow_active_count += entry.workflow_active_count;
+                    snapshot.threads.extend(entry.threads.clone());
                 }
             }
         } else {

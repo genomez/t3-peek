@@ -7,6 +7,7 @@ export const OverlayApp: React.FC = () => {
   const snapshot = useMonitorStore((s) => s.snapshot);
   const settings = useMonitorStore((s) => s.settings);
   const taskbarMetrics = useMonitorStore((s) => s.taskbarMetrics);
+  const platform = useMonitorStore((s) => s.platform);
   const recentAlert = useMonitorStore((s) => s.recentAlert);
   const init = useMonitorStore((s) => s.init);
   const updateSettings = useMonitorStore((s) => s.updateSettings);
@@ -94,8 +95,8 @@ export const OverlayApp: React.FC = () => {
       style={{
         padding: padPx,
         alignItems:
-          settings.placementMode === "taskbar" ||
-          settings.anchor.startsWith("bottom")
+          (settings.placementMode === "taskbar" && platform !== "macos") ||
+          (settings.placementMode === "floating" && settings.anchor.startsWith("bottom"))
             ? "flex-end"
             : "flex-start",
         justifyContent: "flex-start",
@@ -107,6 +108,7 @@ export const OverlayApp: React.FC = () => {
           snapshot={snapshot}
           settings={settings}
           taskbarMetrics={taskbarMetrics}
+          platform={platform}
           recentAlert={recentAlert}
           popoverOpen={popoverOpen}
           onPopoverOpenChange={setPopoverOpen}

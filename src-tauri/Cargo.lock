@@ -3936,7 +3936,7 @@ dependencies = [
 
 [[package]]
 name = "t3-monitor"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "dirs 6.0.0",

@@ -79,7 +79,7 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
   monitors: [],
   taskbarMetrics: { availableWidth: 320, taskbarHeight: 44, detected: false },
   recentAlert: null,
-  appVersion: "0.1.4",
+  appVersion: "0.1.5",
   platform: "windows",
   hydrated: false,
   availableUpdate: null,

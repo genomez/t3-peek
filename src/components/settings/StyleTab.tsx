@@ -23,8 +23,10 @@ const POSITION_PRESETS: PositionPreset[] = [
 export const StyleTab: React.FC = () => {
   const settings = useMonitorStore((s) => s.settings);
   const monitors = useMonitorStore((s) => s.monitors);
+  const taskbarMetrics = useMonitorStore((s) => s.taskbarMetrics);
   const platform = useMonitorStore((s) => s.platform);
   const updateSettings = useMonitorStore((s) => s.updateSettings);
+  const applyPreset = useMonitorStore((s) => s.applyPreset);
 
   const isTaskbar = settings.placementMode === "taskbar";
 
@@ -51,52 +53,85 @@ export const StyleTab: React.FC = () => {
         />
 
         {isTaskbar ? (
-          <div className="px-4 py-3.5 space-y-4">
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-[13px] font-medium text-[#f4f4f5]">Taskbar slot</span>
-              <div className="inline-flex rounded-lg bg-[#101012] p-0.5 border border-[rgba(255,255,255,0.08)]">
-                {(
-                  [
-                    ["leftOfTray", "Left of tray"],
-                    ["centerRight", "Center right"],
-                    ["leftEdge", "Left edge"],
-                  ] as [TaskbarSide, string][]
-                ).map(([side, label]) => {
-                  const active = settings.taskbarSide === side;
-                  return (
-                    <button
-                      key={side}
-                      type="button"
-                      onClick={() => void updateSettings({ taskbarSide: side })}
-                      className={cn(
-                        "pressable rounded-[6px] px-2.5 py-1 text-[12px] font-medium cursor-pointer transition-colors",
-                        active ? "bg-[#27272a] text-[#f4f4f5]" : "text-[#71717a] hover:text-[#d4d4d8]",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          <>
+            <SettingRow
+              label="Auto-fit taskbar space"
+              hint={
+                taskbarMetrics.detected
+                  ? `~${taskbarMetrics.availableWidth}px free in slot — shrinks when idle and trims wide modules on tight taskbars`
+                  : "Automatically trims wide modules and shrinks when idle to save taskbar space"
+              }
+              control={
+                <ToggleSwitch
+                  checked={settings.taskbarAutoFit}
+                  onCheckedChange={(v) => void updateSettings({ taskbarAutoFit: v })}
+                  ariaLabel="Toggle automatic taskbar space fitting"
+                />
+              }
+            />
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[13px]">
-                <span className="font-medium text-[#f4f4f5]">Horizontal offset</span>
-                <span className="font-mono-num text-[12px] text-[#a1a1aa]">
-                  {settings.taskbarOffsetX}px
+            {settings.hudPreset !== "essential" && (
+              <div className="px-4 py-2.5 flex items-center justify-between gap-3 bg-[#131316]">
+                <span className="text-[12px] text-[#a1a1aa]">
+                  Tight on taskbar space? Use the compact Essential preset.
                 </span>
+                <button
+                  type="button"
+                  onClick={() => void applyPreset("essential")}
+                  className="pressable shrink-0 rounded-md bg-[#27272a] hover:bg-[#323236] px-2.5 py-1 text-[11.5px] font-medium text-[#f4f4f5] cursor-pointer"
+                >
+                  Use Essential
+                </button>
               </div>
-              <RangeSlider
-                value={settings.taskbarOffsetX}
-                min={-240}
-                max={240}
-                step={4}
-                onValueChange={(v) => void updateSettings({ taskbarOffsetX: v })}
-                ariaLabel="Taskbar horizontal offset"
-              />
+            )}
+
+            <div className="px-4 py-3.5 space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-[13px] font-medium text-[#f4f4f5]">Taskbar slot</span>
+                <div className="inline-flex rounded-lg bg-[#101012] p-0.5 border border-[rgba(255,255,255,0.08)]">
+                  {(
+                    [
+                      ["leftOfTray", "Left of tray"],
+                      ["centerRight", "Center right"],
+                      ["leftEdge", "Left edge"],
+                    ] as [TaskbarSide, string][]
+                  ).map(([side, label]) => {
+                    const active = settings.taskbarSide === side;
+                    return (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() => void updateSettings({ taskbarSide: side })}
+                        className={cn(
+                          "pressable rounded-[6px] px-2.5 py-1 text-[12px] font-medium cursor-pointer transition-colors",
+                          active ? "bg-[#27272a] text-[#f4f4f5]" : "text-[#71717a] hover:text-[#d4d4d8]",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[13px]">
+                  <span className="font-medium text-[#f4f4f5]">Horizontal offset</span>
+                  <span className="font-mono-num text-[12px] text-[#a1a1aa]">
+                    {settings.taskbarOffsetX}px
+                  </span>
+                </div>
+                <RangeSlider
+                  value={settings.taskbarOffsetX}
+                  min={-240}
+                  max={240}
+                  step={4}
+                  onValueChange={(v) => void updateSettings({ taskbarOffsetX: v })}
+                  ariaLabel="Taskbar horizontal offset"
+                />
+              </div>
             </div>
-          </div>
+          </>
         ) : (
           <div className="px-4 py-4 space-y-4">
             {/* Cleanmeter-inspired 3x2 visual screen position tiles */}
@@ -158,7 +193,7 @@ export const StyleTab: React.FC = () => {
                             <span className="text-white/55">RUN</span>2
                           </span>
                           <span className="flex items-center gap-1.5 rounded-full bg-black/50 px-2 py-0.5 text-[9.5px] font-mono-num text-[#f4f4f5]">
-                            <span className="text-white/55">SUB</span>3
+                            <span className="text-white/55">WAIT</span>1
                           </span>
                         </div>
                       ) : (
@@ -167,7 +202,7 @@ export const StyleTab: React.FC = () => {
                             <span className="text-white/55">RUN</span>2
                           </span>
                           <span className="flex items-center justify-between rounded-[5px] bg-black/50 px-2 py-0.5 text-[9px] font-mono-num text-[#f4f4f5]">
-                            <span className="text-white/55">SUB</span>3
+                            <span className="text-white/55">WAIT</span>1
                           </span>
                         </div>
                       )}
@@ -241,48 +276,60 @@ export const StyleTab: React.FC = () => {
             })}
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                ["ring", "Ring"],
-                ["bar", "Bar"],
-                ["minimal", "Plain"],
-              ] as [GaugeStyle, string][]
-            ).map(([style, label]) => {
-              const selected = settings.gaugeStyle === style;
-              return (
-                <button
-                  key={style}
-                  type="button"
-                  onClick={() => void updateSettings({ gaugeStyle: style })}
-                  className={cn(
-                    "pressable flex items-center justify-center gap-2 rounded-[9px] bg-[#1c1c20] py-2.5 px-2 cursor-pointer",
-                    selected
-                      ? "ring-[1.5px] ring-[#f4f4f5] text-[#f4f4f5]"
-                      : "ring-1 ring-[rgba(255,255,255,0.08)] text-[#a1a1aa] hover:text-[#f4f4f5]",
-                  )}
-                >
-                  {style === "ring" && (
-                    <ProgressRing
-                      ratio={0.72}
-                      size={14}
-                      strokeColor="#e4e4e7"
-                      trackColor="rgba(255,255,255,0.14)"
-                    />
-                  )}
-                  {style === "bar" && (
-                    <ProgressBar
-                      ratio={0.72}
-                      width={20}
-                      height={4}
-                      fillColor="#e4e4e7"
-                      trackColor="rgba(255,255,255,0.14)"
-                    />
-                  )}
-                  <span className="text-[12px] font-medium">{label}</span>
-                </button>
-              );
-            })}
+          <div className="space-y-2">
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  ["ring", "Ring"],
+                  ["bar", "Bar"],
+                  ["minimal", "Dot"],
+                ] as [GaugeStyle, string][]
+              ).map(([style, label]) => {
+                const selected = settings.gaugeStyle === style;
+                return (
+                  <button
+                    key={style}
+                    type="button"
+                    onClick={() => void updateSettings({ gaugeStyle: style })}
+                    className={cn(
+                      "pressable flex items-center justify-center gap-2 rounded-[9px] bg-[#1c1c20] py-2.5 px-2 cursor-pointer",
+                      selected
+                        ? "ring-[1.5px] ring-[#f4f4f5] text-[#f4f4f5]"
+                        : "ring-1 ring-[rgba(255,255,255,0.08)] text-[#a1a1aa] hover:text-[#f4f4f5]",
+                    )}
+                  >
+                    {style === "ring" && (
+                      <ProgressRing
+                        runningCount={2}
+                        waitingCount={1}
+                        size={14}
+                        runningColor="#22c55e"
+                        waitingColor="#eab308"
+                        trackColor="rgba(255,255,255,0.14)"
+                      />
+                    )}
+                    {style === "bar" && (
+                      <ProgressBar
+                        runningCount={2}
+                        waitingCount={1}
+                        width={22}
+                        height={4}
+                        runningColor="#22c55e"
+                        waitingColor="#eab308"
+                        trackColor="rgba(255,255,255,0.14)"
+                      />
+                    )}
+                    {style === "minimal" && (
+                      <span className="h-2 w-2 rounded-full bg-[#22c55e] shrink-0" />
+                    )}
+                    <span className="text-[12px] font-medium">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11.5px] text-[#71717a] leading-snug">
+              Each segment represents 1 active thread — green for running, amber for waiting.
+            </p>
           </div>
         </div>
 
@@ -341,8 +388,20 @@ export const StyleTab: React.FC = () => {
         </div>
 
         <SettingRow
+          label="Drop shadow"
+          hint="Subtle pill-shaped shadow behind floating HUD (disabled when docked)"
+          control={
+            <ToggleSwitch
+              checked={settings.pillShadow}
+              onCheckedChange={(v) => void updateSettings({ pillShadow: v })}
+              ariaLabel="Toggle pill drop shadow"
+            />
+          }
+        />
+
+        <SettingRow
           label="Backdrop blur"
-          hint="Frosted translucency behind the HUD capsule"
+          hint="Frosted translucency on the thread drawer and preview"
           control={
             <ToggleSwitch
               checked={settings.backdropBlur}

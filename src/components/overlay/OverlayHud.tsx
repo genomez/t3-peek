@@ -111,15 +111,17 @@ interface VmDotVisual {
 function classifyVmDot(env: EnvironmentSummary): VmDotVisual {
   const status = env.status.toLowerCase();
   const errLower = (env.lastError ?? "").toLowerCase();
-  const isConnIssue =
+  const isOfflineOrUnreachable =
     status === "offline" ||
     status === "unreachable" ||
     status === "disconnected" ||
-    errLower.includes("timed out") ||
-    errLower.includes("timeout") ||
+    status === "error" ||
     errLower.includes("connection refused") ||
     errLower.includes("unreachable") ||
     errLower.includes("could not resolve");
+  const isTransientWarning =
+    !isOfflineOrUnreachable &&
+    (errLower.includes("timed out") || errLower.includes("timeout"));
 
   if (env.workingCount > 0) {
     return {
@@ -137,20 +139,23 @@ function classifyVmDot(env: EnvironmentSummary): VmDotVisual {
       severity: "warning",
     };
   }
-  if (isConnIssue) {
-    return {
-      color: "#eab308",
-      pulsing: false,
-      label: `${env.label} — Connection issue${env.lastError ? `: ${env.lastError}` : " (offline)"}`,
-      severity: "warning",
-    };
-  }
-  if (status === "error") {
+  if (isOfflineOrUnreachable) {
+    const isErr = status === "error";
     return {
       color: "#ef4444",
       pulsing: false,
-      label: `${env.label} — Error${env.lastError ? `: ${env.lastError}` : ""}`,
+      label: isErr
+        ? `${env.label} — Error${env.lastError ? `: ${env.lastError}` : ""}`
+        : `${env.label} — Offline${env.lastError ? `: ${env.lastError}` : ""}`,
       severity: "error",
+    };
+  }
+  if (isTransientWarning) {
+    return {
+      color: "#eab308",
+      pulsing: false,
+      label: `${env.label} — Slow/timed out${env.lastError ? `: ${env.lastError}` : ""}`,
+      severity: "warning",
     };
   }
   return {

@@ -211,13 +211,18 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className="h-1.5 w-1.5 rounded-full shrink-0"
+                      className={cn(
+                        "h-1.5 w-1.5 rounded-full shrink-0",
+                        online && env.workingCount > 0 && "vm-dot-pulse",
+                      )}
                       style={{
                         backgroundColor: !online
                           ? "#ef4444"
-                          : env.attentionCount > 0
-                            ? "#eab308"
-                            : "#22c55e",
+                          : env.workingCount > 0
+                            ? "#14b8a6"
+                            : env.attentionCount > 0
+                              ? "#eab308"
+                              : "#22c55e",
                       }}
                     />
                     <span className="font-medium truncate" style={{ color: textPrimary }}>
@@ -234,7 +239,7 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
                             ? "#facc15"
                             : "#b45309"
                           : env.workingCount > 0
-                            ? "#22c55e"
+                            ? "#14b8a6"
                             : textMuted,
                     }}
                   >

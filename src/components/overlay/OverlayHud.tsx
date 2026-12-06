@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HudPill } from "./HudPill";
 import { ActivitySparkline, LimitBar, LimitRing, ProgressBar, ProgressRing } from "./MicroGauges";
-import { ThreadPopover } from "./ThreadPopover";
+import { ThreadPopover, type PopoverTab } from "./ThreadPopover";
 import {
   PILL_FONT_STACKS,
   type AlertEvent,
@@ -191,6 +191,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const [tickerPaused, setTickerPaused] = useState(false);
   const [limitWindowIdx, setLimitWindowIdx] = useState<Record<string, number>>({});
   const [hoveredLimitId, setHoveredLimitId] = useState<string | null>(null);
+  const [popoverTab, setPopoverTab] = useState<PopoverTab>("all");
   const effectiveGaugeStyle = settings.gaugeStyle === "bar" ? "bar" : "ring";
 
   const activeThreads = useMemo(() => {
@@ -310,10 +311,17 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const waitingText = dark ? "#facc15" : "#b45309";
   const offlineRed = dark ? "#ef4444" : "#dc2626";
 
-  const handlePillClick = () => {
+  const openPopoverTab = (tab: PopoverTab) => {
     if (settings.clickThroughLocked && !previewMode) return;
-    onPopoverOpenChange(!popoverOpen);
+    if (popoverOpen && popoverTab === tab) {
+      onPopoverOpenChange(false);
+    } else {
+      setPopoverTab(tab);
+      onPopoverOpenChange(true);
+    }
   };
+
+  const handlePillClick = () => openPopoverTab("all");
 
   const handleCycleProviderWindow = (
     e: React.MouseEvent,
@@ -371,12 +379,13 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       ? "amber"
       : "none";
 
-  const visibleProviderLimits = providerLimits.slice(0, 4);
+  const maxVisibleLimits = compact ? 4 : 5;
+  const visibleProviderLimits = providerLimits.slice(0, maxVisibleLimits);
   const anyVisibleLimitExhausted = visibleProviderLimits.some((prov) => {
     const winCount = prov.windows.length;
     const activeIdx = winCount > 0 ? (limitWindowIdx[prov.id] ?? 0) % winCount : 0;
     const activeWin = prov.windows[activeIdx];
-    return activeWin != null && Math.round(activeWin.usedPercent) >= 100;
+    return activeWin != null && activeWin.isExact && Math.round(activeWin.usedPercent) >= 100;
   });
 
   const hudCapsule = (
@@ -596,7 +605,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         </HudPill>
       )}
 
-      {/* LIM — Interactive Provider Limit Rings / Bars (click any to toggle 5h / 7d, hover for %) */}
+      {/* LIM — Interactive Provider Limit Rings / Bars (individual quota; click ring to toggle 5h / 7d, click LIM for full breakdown) */}
       {showLimitsPill && (
         <HudPill
           label="LIM"
@@ -608,7 +617,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           labelFontSize={labelSize}
           fontFamily={pillFontFamily}
           highlight={anyVisibleLimitExhausted ? "rose" : "none"}
-          title="Provider limits — hover for %, click any provider to switch between 5h and 7d windows"
+          onClick={() => openPopoverTab("limits")}
+          title="Individual provider limits — hover for %, click a ring to toggle 5h / 7d, click LIM for full breakdown"
         >
           <div className="flex items-center gap-2.5 flex-wrap justify-end">
             {visibleProviderLimits.map((prov) => {
@@ -618,12 +628,27 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               if (!activeWin) return null;
               const nextWin = winCount > 1 ? prov.windows[(activeIdx + 1) % winCount] : null;
               const pctRounded = Math.round(activeWin.usedPercent);
-              const isExhausted = pctRounded >= 100;
+              const isExhausted = activeWin.isExact && pctRounded >= 100;
+              const isHigh = activeWin.isExact && activeWin.usedPercent >= 90;
               const isHovered = hoveredLimitId === prov.id;
-              const ringColor = getLimitRingColor(prov, activeWin.usedPercent);
+              const ringColor = activeWin.isExact
+                ? getLimitRingColor(prov, activeWin.usedPercent)
+                : trackColor;
+              const poolTag = activeWin.pool ? `${activeWin.pool} · ` : "";
+              const sharedSummary =
+                prov.sharedWindows && prov.sharedWindows.length > 0
+                  ? `${prov.sharedWindows.find((w) => w.pool)?.pool ?? "Shared"}: ${prov.sharedWindows
+                      .map((sw) => `${sw.label} ${Math.round(sw.usedPercent)}%`)
+                      .join(" · ")}`
+                  : "";
               const tip = [
-                `${prov.label} · ${activeWin.label} ${activeWin.isExact ? "limit" : "usage"} · ${pctRounded}%${isExhausted ? " (exhausted)" : " used"}`,
+                `${prov.label} · ${poolTag}${activeWin.label} · ${
+                  activeWin.isExact
+                    ? `${pctRounded}%${isExhausted ? " (exhausted)" : " used"}`
+                    : "no live data yet"
+                }`,
                 activeWin.detail,
+                sharedSummary,
                 nextWin ? `Click to switch to ${nextWin.label}` : "",
               ]
                 .filter(Boolean)
@@ -643,7 +668,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                 >
                   {effectiveGaugeStyle === "ring" ? (
                     <LimitRing
-                      usedPercent={activeWin.usedPercent}
+                      usedPercent={activeWin.isExact ? activeWin.usedPercent : 0}
                       exhausted={isExhausted}
                       size={Math.max(13, Math.round(valueSize * 1.12))}
                       strokeColor={ringColor}
@@ -651,7 +676,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                     />
                   ) : (
                     <LimitBar
-                      usedPercent={activeWin.usedPercent}
+                      usedPercent={activeWin.isExact ? activeWin.usedPercent : 0}
                       exhausted={isExhausted}
                       width={ultraCompact ? 16 : compact ? 18 : 22}
                       height={5}
@@ -664,10 +689,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                     style={{
                       fontSize: Math.max(9.5, valueSize - 2),
                       fontFamily: pillFontFamily,
-                      color:
-                        isExhausted || activeWin.usedPercent >= 90
-                          ? offlineRed
-                          : textPrimary,
+                      color: isHigh ? offlineRed : textPrimary,
                     }}
                   >
                     {prov.shortLabel}
@@ -679,13 +701,19 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                       fontFamily: pillFontFamily,
                       minWidth: isHovered ? "2.4em" : undefined,
                       color: isHovered
-                        ? isExhausted || activeWin.usedPercent >= 90
+                        ? isHigh
                           ? offlineRed
-                          : textPrimary
+                          : activeWin.isExact
+                            ? textPrimary
+                            : textMuted
                         : textMuted,
                     }}
                   >
-                    {isHovered ? `${pctRounded}%` : activeWin.label}
+                    {isHovered
+                      ? activeWin.isExact
+                        ? `${pctRounded}%`
+                        : "—"
+                      : activeWin.label}
                   </span>
                 </button>
               );
@@ -747,7 +775,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           labelFontSize={labelSize}
           fontFamily={pillFontFamily}
           highlight={vmHighlight}
-          onClick={handlePillClick}
+          onClick={() => openPopoverTab("cloud")}
           title={vmDots.map((d) => d.label).join("\n")}
         >
           <div className="flex items-center gap-1.5">
@@ -782,6 +810,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           settings={settings}
           nowMs={nowMs}
           expandUpward
+          initialTab={popoverTab}
           onClose={() => onPopoverOpenChange(false)}
           onTogglePlacement={onTogglePlacement}
           previewMode={previewMode}
@@ -796,6 +825,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           settings={settings}
           nowMs={nowMs}
           expandUpward={false}
+          initialTab={popoverTab}
           onClose={() => onPopoverOpenChange(false)}
           onTogglePlacement={onTogglePlacement}
           previewMode={previewMode}

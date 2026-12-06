@@ -1,16 +1,49 @@
 use crate::types::{ProviderLimitSummary, ProviderLimitWindow};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use rusqlite::{Connection, OpenFlags};
+use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct T3SettingsFile {
-    #[serde(default)]
-    provider_instances: HashMap<String, T3ProviderInstance>,
+    #[serde(default, deserialize_with = "deserialize_ordered_instances")]
+    provider_instances: Vec<(String, T3ProviderInstance)>,
+}
+
+fn deserialize_ordered_instances<'de, D>(
+    deserializer: D,
+) -> Result<Vec<(String, T3ProviderInstance)>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    struct OrderedInstancesVisitor;
+
+    impl<'de> Visitor<'de> for OrderedInstancesVisitor {
+        type Value = Vec<(String, T3ProviderInstance)>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+            formatter.write_str("a map of provider instances")
+        }
+
+        fn visit_map<M>(self, mut access: M) -> Result<Self::Value, M::Error>
+        where
+            M: MapAccess<'de>,
+        {
+            let mut entries = Vec::new();
+            while let Some((k, v)) = access.next_entry::<String, T3ProviderInstance>()? {
+                entries.push((k, v));
+            }
+            Ok(entries)
+        }
+    }
+
+    deserializer.deserialize_map(OrderedInstancesVisitor)
 }
 
 #[derive(Debug, Deserialize)]
@@ -69,6 +102,7 @@ struct CachedUsageUnavailable {
 struct CachedProviderLimits {
     checked_at: Option<DateTime<Utc>>,
     windows: Vec<ProviderLimitWindow>,
+    shared_windows: Vec<ProviderLimitWindow>,
     unavailable_reason: Option<String>,
     unavailable_message: Option<String>,
     enabled: bool,
@@ -102,6 +136,7 @@ pub fn read_provider_limits(data_dir: &Path) -> Vec<ProviderLimitSummary> {
 fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderLimitSummary> {
     let mut providers: BTreeMap<String, ProviderMeta> = BTreeMap::new();
     let mut cached_limits: HashMap<String, CachedProviderLimits> = HashMap::new();
+    let mut configured_order: HashMap<String, usize> = HashMap::new();
 
     // 1. Primary source of truth: T3 Code's live provider cache files in `<T3_HOME>/caches/*.json`
     //    (contains exact server-probed `usageLimits.windows` for Antigravity, Claude, Codex, etc.)
@@ -109,15 +144,18 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
         load_t3_cached_provider_limits(&caches_dir, now, &mut providers, &mut cached_limits);
     }
 
-    // 2. Merge configured provider instances from T3 Code's `settings.json` (in case a cache file hasn't been written yet)
+    // 2. Merge configured provider instances from T3 Code's `settings.json` while preserving
+    //    their exact declaration order so multi-account pills never jump around.
     let settings_path = data_dir.join("settings.json");
     if let Ok(raw) = fs::read_to_string(&settings_path) {
         if let Ok(parsed) = serde_json::from_str::<T3SettingsFile>(&raw) {
-            for (id, inst) in parsed.provider_instances {
+            for (order_idx, (id, inst)) in parsed.provider_instances.into_iter().enumerate() {
                 if !inst.enabled {
                     providers.remove(&id);
                     continue;
                 }
+                configured_order.insert(id.clone(), order_idx);
+
                 let driver = inst.driver.unwrap_or_else(|| infer_driver(&id));
                 let label = inst
                     .display_name
@@ -195,7 +233,8 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
         );
     }
 
-    // 5. Build exact ProviderLimitSummary entries (NEVER fabricate fake percentages from run counts)
+    // 5. Build exact ProviderLimitSummary entries (NEVER fabricate fake percentages from run counts,
+    //    and NEVER overwrite individual provider windows with a shared third-party pool's percentage)
     let mut results = Vec::new();
     for meta in providers.into_values() {
         let cache = cached_limits.get(&meta.id);
@@ -224,6 +263,7 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
         if sqlite_quota_active.is_none() {
             if let Some(c) = cache {
                 if c.windows.is_empty()
+                    && c.shared_windows.is_empty()
                     && c.unavailable_reason.as_deref() == Some("unsupported")
                 {
                     continue;
@@ -231,17 +271,28 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
             }
         }
 
+        let shared_windows = cache
+            .map(|c| c.shared_windows.clone())
+            .unwrap_or_default();
+
+        let base_windows = if let Some(c) = cache.filter(|c| !c.windows.is_empty()) {
+            Some(c.windows.clone())
+        } else if meta.driver == "codex" && !codex_windows.is_empty() {
+            Some(codex_windows.clone())
+        } else {
+            None
+        };
+
         let windows = if let Some(active_reset) = sqlite_quota_active {
-            build_exhausted_windows(
+            apply_sqlite_exhaustion(
+                base_windows,
                 active_reset.resets_at,
                 runs_5h.get(&meta.id).copied().unwrap_or(0),
                 runs_7d.get(&meta.id).copied().unwrap_or(0),
                 now,
             )
-        } else if let Some(c) = cache.filter(|c| !c.windows.is_empty()) {
-            c.windows.clone()
-        } else if meta.driver == "codex" && !codex_windows.is_empty() {
-            codex_windows.clone()
+        } else if let Some(exact_windows) = base_windows {
+            exact_windows
         } else {
             build_unprobed_windows(
                 runs_5h.get(&meta.id).copied().unwrap_or(0),
@@ -250,6 +301,8 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
             )
         };
 
+        // Only mark the provider exhausted when one of its own individual windows is exhausted
+        // (never because a separate shared third-party pool is high).
         let effective_quota_reached =
             sqlite_quota_active.is_some() || windows.iter().any(|w| w.used_percent >= 99.5);
 
@@ -261,48 +314,114 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
             accent_color: meta.accent_color,
             quota_reached: effective_quota_reached,
             windows,
+            shared_windows,
         });
     }
 
-    // Disambiguate duplicate short labels in stable provider-ID order BEFORE sorting by usage
-    // so e.g. AG1 / AG2 never swap identities when their usage percentages change.
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for item in &results {
-        *counts.entry(item.short_label.clone()).or_insert(0) += 1;
+    // 6. Deterministic, rock-solid ordering that NEVER jumps when live percentages change:
+    //    1) Configured `settings.json` providerInstances in their exact declaration order
+    //    2) Remaining discovered providers (exact/probed first, then driver + natural ID order)
+    results.sort_by(|a, b| {
+        let a_order = configured_order.get(&a.id).copied().unwrap_or(usize::MAX);
+        let b_order = configured_order.get(&b.id).copied().unwrap_or(usize::MAX);
+        let a_exact = a.windows.iter().any(|w| w.is_exact);
+        let b_exact = b.windows.iter().any(|w| w.is_exact);
+
+        a_order
+            .cmp(&b_order)
+            .then_with(|| b_exact.cmp(&a_exact))
+            .then_with(|| a.driver.cmp(&b.driver))
+            .then_with(|| natural_cmp(&a.id, &b.id))
+    });
+
+    // 7. Disambiguate duplicate display labels and short labels in this stable order so e.g.
+    //    two "Antigravity" instances appear as "Antigravity" and "Antigravity 2" (AG / AG2)
+    //    and never swap identities when their usage changes.
+    disambiguate_labels(&mut results);
+
+    results
+}
+
+fn disambiguate_labels(results: &mut [ProviderLimitSummary]) {
+    let mut full_counts: HashMap<String, usize> = HashMap::new();
+    let mut short_counts: HashMap<String, usize> = HashMap::new();
+    for item in results.iter() {
+        *full_counts.entry(item.label.clone()).or_insert(0) += 1;
+        *short_counts.entry(item.short_label.clone()).or_insert(0) += 1;
     }
-    let mut seen: HashMap<String, usize> = HashMap::new();
-    for item in &mut results {
-        if counts.get(&item.short_label).copied().unwrap_or(0) > 1 {
-            let n = seen.entry(item.short_label.clone()).or_insert(0);
+
+    let mut full_seen: HashMap<String, usize> = HashMap::new();
+    let mut short_seen: HashMap<String, usize> = HashMap::new();
+    for item in results.iter_mut() {
+        if full_counts.get(&item.label).copied().unwrap_or(0) > 1 {
+            let n = full_seen.entry(item.label.clone()).or_insert(0);
+            *n += 1;
+            if *n > 1 {
+                // Prefer an explicit trailing numeric suffix from the instance ID (e.g. antigravity_2 -> "Antigravity 2")
+                let suffix_num = item
+                    .id
+                    .split(['-', '_'])
+                    .next_back()
+                    .filter(|s| !s.is_empty() && s.len() <= 3 && s.chars().all(|c| c.is_ascii_digit()));
+                if let Some(num) = suffix_num {
+                    item.label = format!("{} {}", item.label, num);
+                } else {
+                    item.label = format!("{} {}", item.label, n);
+                }
+            }
+        }
+
+        if short_counts.get(&item.short_label).copied().unwrap_or(0) > 1 {
+            let n = short_seen.entry(item.short_label.clone()).or_insert(0);
             *n += 1;
             item.short_label = format!("{}{}", item.short_label, n);
         }
     }
+}
 
-    // Stable ordering: exact/probed and highest-usage providers first, then alphabetical by label
-    results.sort_by(|a, b| {
-        let a_max = a
-            .windows
-            .iter()
-            .map(|w| w.used_percent as i64)
-            .max()
-            .unwrap_or(0);
-        let b_max = b
-            .windows
-            .iter()
-            .map(|w| w.used_percent as i64)
-            .max()
-            .unwrap_or(0);
-        let a_exact = a.windows.iter().any(|w| w.is_exact);
-        let b_exact = b.windows.iter().any(|w| w.is_exact);
-        b_max
-            .cmp(&a_max)
-            .then_with(|| b_exact.cmp(&a_exact))
-            .then_with(|| a.label.cmp(&b.label))
-            .then_with(|| a.id.cmp(&b.id))
-    });
+fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let mut ai = a.chars().peekable();
+    let mut bi = b.chars().peekable();
 
-    results
+    while ai.peek().is_some() && bi.peek().is_some() {
+        let a_digit = ai.peek().is_some_and(|c| c.is_ascii_digit());
+        let b_digit = bi.peek().is_some_and(|c| c.is_ascii_digit());
+        if a_digit && b_digit {
+            let mut an = String::new();
+            while let Some(&c) = ai.peek() {
+                if c.is_ascii_digit() {
+                    an.push(c);
+                    ai.next();
+                } else {
+                    break;
+                }
+            }
+            let mut bn = String::new();
+            while let Some(&c) = bi.peek() {
+                if c.is_ascii_digit() {
+                    bn.push(c);
+                    bi.next();
+                } else {
+                    break;
+                }
+            }
+            let av = an.parse::<u64>().unwrap_or(0);
+            let bv = bn.parse::<u64>().unwrap_or(0);
+            match av.cmp(&bv).then_with(|| an.len().cmp(&bn.len())) {
+                Ordering::Equal => continue,
+                non_eq => return non_eq,
+            }
+        } else {
+            let ac = ai.next().unwrap().to_ascii_lowercase();
+            let bc = bi.next().unwrap().to_ascii_lowercase();
+            match ac.cmp(&bc) {
+                Ordering::Equal => continue,
+                non_eq => return non_eq,
+            }
+        }
+    }
+
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
 }
 
 fn resolve_caches_dir(data_dir: &Path) -> Option<PathBuf> {
@@ -356,21 +475,21 @@ fn load_t3_cached_provider_limits(
             })
             .unwrap_or_else(|| driver.clone());
 
-        let (checked_at, windows, unavailable_reason, unavailable_message) =
+        let (checked_at, windows, shared_windows, unavailable_reason, unavailable_message) =
             if let Some(ul) = file.usage_limits {
                 let checked = ul
                     .checked_at
                     .as_deref()
                     .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
                     .map(|dt| dt.with_timezone(&Utc));
-                let parsed_windows = parse_cached_usage_windows(&ul.windows, now);
+                let (indiv, shared) = parse_cached_usage_windows(&ul.windows, now);
                 let (reason, msg) = match ul.unavailable {
                     Some(u) => (u.reason, u.message),
                     None => (None, None),
                 };
-                (checked, parsed_windows, reason, msg)
+                (checked, indiv, shared, reason, msg)
             } else {
-                (None, Vec::new(), None, None)
+                (None, Vec::new(), Vec::new(), None, None)
             };
 
         cached_limits.insert(
@@ -378,6 +497,7 @@ fn load_t3_cached_provider_limits(
             CachedProviderLimits {
                 checked_at,
                 windows,
+                shared_windows,
                 unavailable_reason,
                 unavailable_message,
                 enabled: file.enabled,
@@ -416,32 +536,137 @@ fn load_t3_cached_provider_limits(
     }
 }
 
+fn is_shared_window(w: &CachedUsageWindow) -> bool {
+    let id_low = w.id.as_deref().unwrap_or("").to_ascii_lowercase();
+    if id_low.starts_with("3p-")
+        || id_low.starts_with("3p_")
+        || id_low.starts_with("shared-")
+        || id_low.starts_with("shared_")
+        || id_low.contains("shared")
+    {
+        return true;
+    }
+    let label_low = w.label.as_deref().unwrap_or("").to_ascii_lowercase();
+    label_low.contains("shared")
+}
+
+fn extract_pool_name(label: Option<&str>) -> Option<String> {
+    let raw = label?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let first = if let Some((head, _)) = raw.split_once(" · ") {
+        head.trim()
+    } else if let Some((head, _)) = raw.split_once('·') {
+        head.trim()
+    } else {
+        return None;
+    };
+    if first.is_empty() {
+        return None;
+    }
+    let low = first.to_ascii_lowercase();
+    if matches!(
+        low.as_str(),
+        "5h" | "5-hour" | "7d" | "weekly" | "daily" | "24h" | "session"
+    ) {
+        return None;
+    }
+    Some(first.to_string())
+}
+
+struct BucketEntry {
+    label: String,
+    pool: Option<String>,
+    used_percent: f64,
+    resets_at: Option<DateTime<Utc>>,
+}
+
+struct DurationGroup {
+    kind_rank: u8,
+    duration_label: String,
+    buckets: Vec<BucketEntry>,
+}
+
+fn collapse_duration_groups(
+    groups: BTreeMap<String, DurationGroup>,
+    is_shared: bool,
+    now: DateTime<Utc>,
+) -> Vec<ProviderLimitWindow> {
+    let mut ordered: Vec<DurationGroup> = groups.into_values().collect();
+    ordered.sort_by(|a, b| {
+        a.kind_rank
+            .cmp(&b.kind_rank)
+            .then_with(|| a.duration_label.cmp(&b.duration_label))
+    });
+
+    ordered
+        .into_iter()
+        .map(|mut group| {
+            group.buckets.sort_by(|a, b| {
+                b.used_percent
+                    .total_cmp(&a.used_percent)
+                    .then_with(|| a.label.cmp(&b.label))
+            });
+
+            let binding = &group.buckets[0];
+            let detail_parts: Vec<String> = group
+                .buckets
+                .iter()
+                .map(|b| {
+                    let pct_int = b.used_percent.round() as u32;
+                    if let Some(dt) = b.resets_at {
+                        format!(
+                            "{}: {}% (resets in {})",
+                            b.label,
+                            pct_int,
+                            format_countdown(dt - now)
+                        )
+                    } else {
+                        format!("{}: {}%", b.label, pct_int)
+                    }
+                })
+                .collect();
+
+            let id = if is_shared {
+                format!("shared-{}", group.duration_label)
+            } else {
+                group.duration_label.clone()
+            };
+
+            ProviderLimitWindow {
+                id,
+                label: group.duration_label,
+                used_percent: binding.used_percent.round(),
+                resets_at: binding.resets_at.map(|dt| dt.to_rfc3339()),
+                is_exact: true,
+                detail: detail_parts.join(" · "),
+                pool: binding.pool.clone(),
+                is_shared,
+            }
+        })
+        .collect()
+}
+
+/// Parses T3 Code's `usageLimits.windows` into `(individual_windows, shared_windows)`.
+///
+/// Shared third-party pools (e.g. Antigravity's `Claude & GPT (shared) · 5-hour` and
+/// `Claude & GPT (shared) · Weekly`) are kept strictly separate from individual provider
+/// limits (e.g. `Gemini · 5-hour` and `Gemini · Weekly`) so a shared weekly quota never
+/// overrides or masquerades as an individual provider limit on the HUD pill.
 fn parse_cached_usage_windows(
     raw_windows: &[CachedUsageWindow],
     now: DateTime<Utc>,
-) -> Vec<ProviderLimitWindow> {
+) -> (Vec<ProviderLimitWindow>, Vec<ProviderLimitWindow>) {
     if raw_windows.is_empty() {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
 
-    // Group sub-buckets that share the same rolling duration (e.g. Antigravity's
-    // "Gemini · 5-hour" and "Claude & GPT (shared) · 5-hour") into one clean window per
-    // duration (`5h`, `7d`, etc.) so the pill stays a clean duration toggle without
-    // cryptic bucket prefixes, while preserving the full per-bucket breakdown in `detail`.
-    struct BucketEntry {
-        label: String,
-        used_percent: f64,
-        resets_at: Option<DateTime<Utc>>,
-    }
-    struct DurationGroup {
-        kind_rank: u8,
-        duration_label: String,
-        buckets: Vec<BucketEntry>,
-    }
+    let mut individual_groups: BTreeMap<String, DurationGroup> = BTreeMap::new();
+    let mut shared_groups: BTreeMap<String, DurationGroup> = BTreeMap::new();
 
-    let mut groups: BTreeMap<String, DurationGroup> = BTreeMap::new();
     for w in raw_windows {
-        let Some(used_raw) = w.used_percent else {
+        let Some(used_raw) = w.used_percent.filter(|v| v.is_finite()) else {
             continue;
         };
         let reset_dt = w
@@ -478,8 +703,15 @@ fn parse_cached_usage_windows(
             .filter(|s| !s.is_empty())
             .unwrap_or(&duration_label)
             .to_string();
+        let pool = extract_pool_name(w.label.as_deref());
 
-        let group = groups
+        let target_groups = if is_shared_window(w) {
+            &mut shared_groups
+        } else {
+            &mut individual_groups
+        };
+
+        let group = target_groups
             .entry(duration_label.clone())
             .or_insert_with(|| DurationGroup {
                 kind_rank,
@@ -489,58 +721,22 @@ fn parse_cached_usage_windows(
         group.kind_rank = group.kind_rank.min(kind_rank);
         group.buckets.push(BucketEntry {
             label: bucket_label,
+            pool,
             used_percent: used_pct,
             resets_at: active_reset,
         });
     }
 
-    let mut ordered: Vec<DurationGroup> = groups.into_values().collect();
-    ordered.sort_by(|a, b| {
-        a.kind_rank
-            .cmp(&b.kind_rank)
-            .then_with(|| a.duration_label.cmp(&b.duration_label))
-    });
+    let individual = collapse_duration_groups(individual_groups, false, now);
+    let shared = collapse_duration_groups(shared_groups, true, now);
 
-    ordered
-        .into_iter()
-        .map(|mut group| {
-            // Sort sub-buckets highest-usage first so the binding (highest) bucket drives the ring
-            // and appears first in the hover tooltip breakdown.
-            group.buckets.sort_by(|a, b| {
-                b.used_percent
-                    .total_cmp(&a.used_percent)
-                    .then_with(|| a.label.cmp(&b.label))
-            });
-
-            let binding = &group.buckets[0];
-            let detail_parts: Vec<String> = group
-                .buckets
-                .iter()
-                .map(|b| {
-                    let pct_int = b.used_percent.round() as u32;
-                    if let Some(dt) = b.resets_at {
-                        format!(
-                            "{}: {}% (resets in {})",
-                            b.label,
-                            pct_int,
-                            format_countdown(dt - now)
-                        )
-                    } else {
-                        format!("{}: {}%", b.label, pct_int)
-                    }
-                })
-                .collect();
-
-            ProviderLimitWindow {
-                id: group.duration_label.clone(),
-                label: group.duration_label,
-                used_percent: binding.used_percent.round(),
-                resets_at: binding.resets_at.map(|dt| dt.to_rfc3339()),
-                is_exact: true,
-                detail: detail_parts.join(" · "),
-            }
-        })
-        .collect()
+    // If a provider only reports shared windows (no individual windows at all),
+    // promote them to primary windows (still flagged `is_shared = true`) so it isn't empty.
+    if individual.is_empty() && !shared.is_empty() {
+        (shared, Vec::new())
+    } else {
+        (individual, shared)
+    }
 }
 
 fn infer_window_duration_label(w: &CachedUsageWindow) -> String {
@@ -644,7 +840,9 @@ fn collect_sqlite_provider_usage(
         }
     }
 
-    // Detect active quota-reached / rate-limit errors with reset countdowns
+    // Detect active provider-level quota-reached / rate-limit terminal errors with reset countdowns.
+    // Strictly match provider/turn error items (never failed shell commands or tool executions
+    // whose stdout happens to mention "rate limit" or "quota reached").
     if table_exists(conn, "orchestration_v2_projection_turn_items")
         && table_exists(conn, "orchestration_v2_projection_runs")
     {
@@ -655,7 +853,7 @@ fn collect_sqlite_provider_usage(
              FROM orchestration_v2_projection_turn_items ti
              INNER JOIN orchestration_v2_projection_runs r ON r.run_id = ti.run_id
              WHERE ti.updated_at >= ?1
-               AND (ti.type = 'error' OR ti.status = 'failed' OR ti.turn_item_id LIKE '%terminal-failure%')
+               AND (ti.type = 'error' OR ti.turn_item_id LIKE '%terminal-failure%')
                AND (lower(ti.payload_json) LIKE '%quota reached%' OR lower(ti.payload_json) LIKE '%rate limit%')
              ORDER BY ti.updated_at DESC
              LIMIT 40",
@@ -695,32 +893,98 @@ fn collect_sqlite_provider_usage(
     }
 }
 
-fn build_exhausted_windows(
+/// Applies an active SQLite quota exhaustion error onto only the affected window (`5h` if
+/// resets within 6 hours, otherwise `7d`) while preserving any other cached window percentages.
+fn apply_sqlite_exhaustion(
+    existing: Option<Vec<ProviderLimitWindow>>,
     reset_at: DateTime<Utc>,
     runs_5h: u32,
     runs_7d: u32,
     now: DateTime<Utc>,
 ) -> Vec<ProviderLimitWindow> {
+    let remaining = reset_at - now;
+    let is_session = remaining <= Duration::hours(6);
+    let target_label = if is_session { "5h" } else { "7d" };
+    let target_runs = if is_session { runs_5h } else { runs_7d };
     let reset_rfc = Some(reset_at.to_rfc3339());
-    let countdown = format_countdown(reset_at - now);
-    vec![
-        ProviderLimitWindow {
-            id: "5h".to_string(),
-            label: "5h".to_string(),
-            used_percent: 100.0,
-            resets_at: reset_rfc.clone(),
-            is_exact: true,
-            detail: format!("Quota reached · resets in {countdown} ({runs_5h} runs in 5h)"),
-        },
-        ProviderLimitWindow {
-            id: "7d".to_string(),
-            label: "7d".to_string(),
+    let countdown = format_countdown(remaining);
+    let exhausted_detail =
+        format!("Quota reached · resets in {countdown} ({target_runs} runs in {target_label})");
+
+    if let Some(mut windows) = existing {
+        if let Some(win) = windows.iter_mut().find(|w| w.label == target_label) {
+            win.used_percent = 100.0;
+            win.resets_at = reset_rfc;
+            win.is_exact = true;
+            win.detail = exhausted_detail;
+            return windows;
+        }
+        windows.push(ProviderLimitWindow {
+            id: target_label.to_string(),
+            label: target_label.to_string(),
             used_percent: 100.0,
             resets_at: reset_rfc,
             is_exact: true,
-            detail: format!("Quota reached · resets in {countdown} ({runs_7d} runs in 7d)"),
-        },
-    ]
+            detail: exhausted_detail,
+            pool: None,
+            is_shared: false,
+        });
+        return windows;
+    }
+
+    if is_session {
+        vec![
+            ProviderLimitWindow {
+                id: "5h".to_string(),
+                label: "5h".to_string(),
+                used_percent: 100.0,
+                resets_at: reset_rfc,
+                is_exact: true,
+                detail: exhausted_detail,
+                pool: None,
+                is_shared: false,
+            },
+            ProviderLimitWindow {
+                id: "7d".to_string(),
+                label: "7d".to_string(),
+                used_percent: 0.0,
+                resets_at: None,
+                is_exact: false,
+                detail: format!(
+                    "No weekly limit data yet ({runs_7d} run{} in 7d)",
+                    if runs_7d == 1 { "" } else { "s" }
+                ),
+                pool: None,
+                is_shared: false,
+            },
+        ]
+    } else {
+        vec![
+            ProviderLimitWindow {
+                id: "5h".to_string(),
+                label: "5h".to_string(),
+                used_percent: 0.0,
+                resets_at: None,
+                is_exact: false,
+                detail: format!(
+                    "No 5h limit data yet ({runs_5h} run{} in 5h)",
+                    if runs_5h == 1 { "" } else { "s" }
+                ),
+                pool: None,
+                is_shared: false,
+            },
+            ProviderLimitWindow {
+                id: "7d".to_string(),
+                label: "7d".to_string(),
+                used_percent: 100.0,
+                resets_at: reset_rfc,
+                is_exact: true,
+                detail: exhausted_detail,
+                pool: None,
+                is_shared: false,
+            },
+        ]
+    }
 }
 
 fn build_unprobed_windows(
@@ -743,6 +1007,8 @@ fn build_unprobed_windows(
                 "{hint} ({runs_5h} run{} in 5h)",
                 if runs_5h == 1 { "" } else { "s" }
             ),
+            pool: None,
+            is_shared: false,
         },
         ProviderLimitWindow {
             id: "7d".to_string(),
@@ -754,6 +1020,8 @@ fn build_unprobed_windows(
                 "{hint} ({runs_7d} run{} in 7d)",
                 if runs_7d == 1 { "" } else { "s" }
             ),
+            pool: None,
+            is_shared: false,
         },
     ]
 }
@@ -823,7 +1091,10 @@ fn parse_codex_rate_limit_line(line: &str, now: DateTime<Utc>) -> Option<Vec<Pro
     let mut windows = Vec::new();
     for key in ["primary", "secondary"] {
         let Some(win) = rl.get(key) else { continue };
-        let used_raw = win.get("used_percent").and_then(|x| x.as_f64())?;
+        let used_raw = win
+            .get("used_percent")
+            .and_then(|x| x.as_f64())
+            .filter(|v| v.is_finite())?;
         let window_mins = win
             .get("window_minutes")
             .and_then(|x| x.as_u64())
@@ -855,6 +1126,8 @@ fn parse_codex_rate_limit_line(line: &str, now: DateTime<Utc>) -> Option<Vec<Pro
             resets_at: reset_dt.filter(|dt| *dt > now).map(|dt| dt.to_rfc3339()),
             is_exact: true,
             detail,
+            pool: None,
+            is_shared: false,
         });
     }
 
@@ -1026,8 +1299,8 @@ mod tests {
     }
 
     #[test]
-    fn parses_t3_cached_antigravity_multi_bucket_windows_accurately() {
-        let now = Utc.with_ymd_and_hms(2026, 12, 4, 21, 0, 0).unwrap();
+    fn separates_antigravity_individual_and_shared_weekly_pools() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 6, 9, 10, 0).unwrap();
         let raw = vec![
             CachedUsageWindow {
                 id: Some("3p-5h".to_string()),
@@ -1041,39 +1314,70 @@ mod tests {
                 id: Some("gemini-5h".to_string()),
                 label: Some("Gemini · 5-hour".to_string()),
                 kind: Some("session".to_string()),
-                used_percent: Some(5.69),
-                resets_at: Some("2026-12-05T01:16:45.000Z".to_string()),
+                used_percent: Some(16.58),
+                resets_at: Some("2026-12-06T09:49:56Z".to_string()),
                 window_duration_mins: Some(300),
             },
             CachedUsageWindow {
                 id: Some("3p-weekly".to_string()),
                 label: Some("Claude & GPT (shared) · Weekly".to_string()),
                 kind: Some("weekly".to_string()),
-                used_percent: Some(0.0),
-                resets_at: None,
+                used_percent: Some(50.0),
+                resets_at: Some("2026-12-11T06:26:20Z".to_string()),
                 window_duration_mins: Some(10080),
             },
             CachedUsageWindow {
                 id: Some("gemini-weekly".to_string()),
                 label: Some("Gemini · Weekly".to_string()),
                 kind: Some("weekly".to_string()),
-                used_percent: Some(40.19),
-                resets_at: Some("2026-12-11T09:24:34.000Z".to_string()),
+                used_percent: Some(12.23),
+                resets_at: Some("2026-12-12T22:49:19Z".to_string()),
                 window_duration_mins: Some(10080),
             },
         ];
 
-        let parsed = parse_cached_usage_windows(&raw, now);
-        assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[0].label, "5h");
-        assert_eq!(parsed[0].used_percent, 6.0);
-        assert!(parsed[0].is_exact);
-        assert!(parsed[0].detail.contains("Gemini · 5-hour: 6%"));
-        assert!(parsed[0].detail.contains("Claude & GPT (shared) · 5-hour: 0%"));
-        assert_eq!(parsed[1].label, "7d");
-        assert_eq!(parsed[1].used_percent, 40.0);
-        assert!(parsed[1].detail.contains("Gemini · Weekly: 40%"));
-        assert!(parsed[1].detail.contains("Claude & GPT (shared) · Weekly: 0%"));
+        let (individual, shared) = parse_cached_usage_windows(&raw, now);
+
+        // Primary windows must ONLY reflect individual Gemini limits (17% 5h, 12% 7d) — NEVER 50% shared!
+        assert_eq!(individual.len(), 2);
+        assert_eq!(individual[0].label, "5h");
+        assert_eq!(individual[0].used_percent, 17.0);
+        assert_eq!(individual[0].pool.as_deref(), Some("Gemini"));
+        assert!(!individual[0].is_shared);
+        assert_eq!(individual[1].label, "7d");
+        assert_eq!(individual[1].used_percent, 12.0);
+        assert_eq!(individual[1].pool.as_deref(), Some("Gemini"));
+        assert!(!individual[1].is_shared);
+
+        // Shared third-party pool stays cleanly separated with its exact 50% weekly figure.
+        assert_eq!(shared.len(), 2);
+        assert_eq!(shared[0].label, "5h");
+        assert_eq!(shared[0].used_percent, 0.0);
+        assert_eq!(shared[0].pool.as_deref(), Some("Claude & GPT (shared)"));
+        assert!(shared[0].is_shared);
+        assert_eq!(shared[1].label, "7d");
+        assert_eq!(shared[1].used_percent, 50.0);
+        assert_eq!(shared[1].pool.as_deref(), Some("Claude & GPT (shared)"));
+        assert!(shared[1].is_shared);
+    }
+
+    #[test]
+    fn shared_only_provider_falls_back_to_showing_shared_windows() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 6, 9, 10, 0).unwrap();
+        let raw = vec![CachedUsageWindow {
+            id: Some("3p-weekly".to_string()),
+            label: Some("Claude & GPT (shared) · Weekly".to_string()),
+            kind: Some("weekly".to_string()),
+            used_percent: Some(50.0),
+            resets_at: Some("2026-12-11T06:26:20Z".to_string()),
+            window_duration_mins: Some(10080),
+        }];
+
+        let (windows, shared) = parse_cached_usage_windows(&raw, now);
+        assert_eq!(windows.len(), 1);
+        assert!(windows[0].is_shared);
+        assert_eq!(windows[0].used_percent, 50.0);
+        assert!(shared.is_empty());
     }
 
     #[test]
@@ -1087,10 +1391,174 @@ mod tests {
             resets_at: Some("2026-12-05T01:00:00.000Z".to_string()),
             window_duration_mins: Some(300),
         }];
-        let parsed = parse_cached_usage_windows(&raw, now);
+        let (parsed, shared) = parse_cached_usage_windows(&raw, now);
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].label, "5h");
         assert_eq!(parsed[0].used_percent, 0.0);
+        assert!(shared.is_empty());
+    }
+
+    #[test]
+    fn session_sqlite_exhaustion_overlays_only_5h_window() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 6, 9, 0, 0).unwrap();
+        let existing = vec![
+            ProviderLimitWindow {
+                id: "5h".to_string(),
+                label: "5h".to_string(),
+                used_percent: 40.0,
+                resets_at: None,
+                is_exact: true,
+                detail: "Gemini · 5-hour: 40%".to_string(),
+                pool: Some("Gemini".to_string()),
+                is_shared: false,
+            },
+            ProviderLimitWindow {
+                id: "7d".to_string(),
+                label: "7d".to_string(),
+                used_percent: 12.0,
+                resets_at: None,
+                is_exact: true,
+                detail: "Gemini · Weekly: 12%".to_string(),
+                pool: Some("Gemini".to_string()),
+                is_shared: false,
+            },
+        ];
+
+        let updated = apply_sqlite_exhaustion(
+            Some(existing),
+            now + Duration::hours(3),
+            10,
+            40,
+            now,
+        );
+        assert_eq!(updated.len(), 2);
+        assert_eq!(updated[0].label, "5h");
+        assert_eq!(updated[0].used_percent, 100.0);
+        assert_eq!(updated[1].label, "7d");
+        assert_eq!(updated[1].used_percent, 12.0);
+    }
+
+    #[test]
+    fn preserves_settings_order_and_disambiguates_duplicate_labels() {
+        let tmp = std::env::temp_dir().join(format!(
+            "t3-peek-limits-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        let userdata = tmp.join("userdata");
+        let caches = tmp.join("caches");
+        fs::create_dir_all(&userdata).unwrap();
+        fs::create_dir_all(&caches).unwrap();
+
+        fs::write(
+            userdata.join("settings.json"),
+            r#"{
+                "providerInstances": {
+                    "antigravity": { "driver": "antigravity", "enabled": true },
+                    "antigravity_2": { "driver": "antigravity", "displayName": "Antigravity", "accentColor": "#9a25eb", "enabled": true },
+                    "antigravity_antigravity_375": { "driver": "antigravity", "displayName": "Antigravity-375", "accentColor": "#ff0000", "enabled": true }
+                }
+            }"#,
+        )
+        .unwrap();
+
+        fs::write(
+            caches.join("antigravity.json"),
+            r#"{
+                "instanceId": "antigravity",
+                "driver": "antigravity",
+                "displayName": "Antigravity",
+                "enabled": true,
+                "installed": true,
+                "status": "ready",
+                "usageLimits": {
+                    "checkedAt": "2026-12-06T09:03:53Z",
+                    "windows": [
+                        { "id": "3p-5h", "label": "Claude & GPT (shared) · 5-hour", "kind": "session", "usedPercent": 0, "windowDurationMins": 300 },
+                        { "id": "gemini-5h", "label": "Gemini · 5-hour", "kind": "session", "usedPercent": 16.58, "resetsAt": "2026-12-06T09:49:56Z", "windowDurationMins": 300 },
+                        { "id": "3p-weekly", "label": "Claude & GPT (shared) · Weekly", "kind": "weekly", "usedPercent": 50, "resetsAt": "2026-12-11T06:26:20Z", "windowDurationMins": 10080 },
+                        { "id": "gemini-weekly", "label": "Gemini · Weekly", "kind": "weekly", "usedPercent": 12.23, "resetsAt": "2026-12-12T22:49:19Z", "windowDurationMins": 10080 }
+                    ]
+                }
+            }"#,
+        )
+        .unwrap();
+
+        fs::write(
+            caches.join("antigravity_2.json"),
+            r#"{
+                "instanceId": "antigravity_2",
+                "driver": "antigravity",
+                "displayName": "Antigravity",
+                "accentColor": "#9a25eb",
+                "enabled": true,
+                "installed": true,
+                "status": "ready",
+                "usageLimits": {
+                    "checkedAt": "2026-12-06T09:06:35Z",
+                    "windows": [
+                        { "id": "3p-5h", "label": "Claude & GPT (shared) · 5-hour", "kind": "session", "usedPercent": 0, "windowDurationMins": 300 },
+                        { "id": "gemini-5h", "label": "Gemini · 5-hour", "kind": "session", "usedPercent": 0, "windowDurationMins": 300 },
+                        { "id": "3p-weekly", "label": "Claude & GPT (shared) · Weekly", "kind": "weekly", "usedPercent": 0, "windowDurationMins": 10080 },
+                        { "id": "gemini-weekly", "label": "Gemini · Weekly", "kind": "weekly", "usedPercent": 0, "windowDurationMins": 10080 }
+                    ]
+                }
+            }"#,
+        )
+        .unwrap();
+
+        fs::write(
+            caches.join("antigravity_antigravity_375.json"),
+            r#"{
+                "instanceId": "antigravity_antigravity_375",
+                "driver": "antigravity",
+                "displayName": "Antigravity-375",
+                "accentColor": "#ff0000",
+                "enabled": true,
+                "installed": true,
+                "status": "ready",
+                "usageLimits": {
+                    "checkedAt": "2026-12-06T09:03:53Z",
+                    "windows": [
+                        { "id": "3p-5h", "label": "Claude & GPT (shared) · 5-hour", "kind": "session", "usedPercent": 0, "windowDurationMins": 300 },
+                        { "id": "gemini-5h", "label": "Gemini · 5-hour", "kind": "session", "usedPercent": 7.3, "resetsAt": "2026-12-06T12:51:22Z", "windowDurationMins": 300 },
+                        { "id": "3p-weekly", "label": "Claude & GPT (shared) · Weekly", "kind": "weekly", "usedPercent": 0, "windowDurationMins": 10080 },
+                        { "id": "gemini-weekly", "label": "Gemini · Weekly", "kind": "weekly", "usedPercent": 80.0, "resetsAt": "2026-12-12T21:51:22Z", "windowDurationMins": 10080 }
+                    ]
+                }
+            }"#,
+        )
+        .unwrap();
+
+        let now = Utc.with_ymd_and_hms(2026, 12, 6, 9, 10, 0).unwrap();
+        let results = read_provider_limits_at(&userdata, now);
+        let _ = fs::remove_dir_all(&tmp);
+
+        // Even though 375 has 80% weekly usage, order MUST stay stable: AG -> AG2 -> 375
+        let ags: Vec<&ProviderLimitSummary> = results
+            .iter()
+            .filter(|p| p.driver == "antigravity")
+            .collect();
+        assert_eq!(ags.len(), 3);
+
+        assert_eq!(ags[0].id, "antigravity");
+        assert_eq!(ags[0].label, "Antigravity");
+        assert_eq!(ags[0].short_label, "AG");
+        assert_eq!(ags[0].windows[0].used_percent, 17.0);
+        assert_eq!(ags[0].windows[1].used_percent, 12.0);
+        assert_eq!(ags[0].shared_windows[1].used_percent, 50.0);
+
+        assert_eq!(ags[1].id, "antigravity_2");
+        assert_eq!(ags[1].label, "Antigravity 2");
+        assert_eq!(ags[1].short_label, "AG2");
+        assert_eq!(ags[1].windows[0].used_percent, 0.0);
+        assert_eq!(ags[1].windows[1].used_percent, 0.0);
+
+        assert_eq!(ags[2].id, "antigravity_antigravity_375");
+        assert_eq!(ags[2].label, "Antigravity-375");
+        assert_eq!(ags[2].short_label, "375");
+        assert_eq!(ags[2].windows[0].used_percent, 7.0);
+        assert_eq!(ags[2].windows[1].used_percent, 80.0);
     }
 
     #[test]
@@ -1112,13 +1580,22 @@ mod tests {
 
     #[test]
     fn generates_distinct_short_labels() {
-        assert_eq!(make_short_label("antigravity", "Antigravity", "antigravity"), "AG");
-        assert_eq!(make_short_label("antigravity_2", "Antigravity", "antigravity"), "AG2");
+        assert_eq!(
+            make_short_label("antigravity", "Antigravity", "antigravity"),
+            "AG"
+        );
+        assert_eq!(
+            make_short_label("antigravity_2", "Antigravity", "antigravity"),
+            "AG2"
+        );
         assert_eq!(
             make_short_label("antigravity_antigravity_375", "Antigravity-375", "antigravity"),
             "375"
         );
-        assert_eq!(make_short_label("claudeAgent", "Claude", "claudeAgent"), "CL");
+        assert_eq!(
+            make_short_label("claudeAgent", "Claude", "claudeAgent"),
+            "CL"
+        );
         assert_eq!(make_short_label("codex", "Codex", "codex"), "CX");
     }
 }

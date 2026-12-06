@@ -1579,6 +1579,60 @@ mod tests {
     }
 
     #[test]
+    fn failed_command_execution_mentioning_rate_limit_does_not_exhaust_provider() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 6, 9, 10, 0).unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE orchestration_v2_projection_runs (
+                run_id TEXT PRIMARY KEY,
+                provider TEXT,
+                provider_instance_id TEXT,
+                status TEXT,
+                requested_at TEXT
+            );
+            CREATE TABLE orchestration_v2_projection_turn_items (
+                turn_item_id TEXT PRIMARY KEY,
+                run_id TEXT,
+                type TEXT,
+                status TEXT,
+                updated_at TEXT,
+                payload_json TEXT
+            );
+            INSERT INTO orchestration_v2_projection_runs VALUES
+                ('run-1', 'antigravity', 'antigravity_2', 'running', '2026-12-06T09:05:00Z');
+            INSERT INTO orchestration_v2_projection_turn_items VALUES
+                ('cmd-1', 'run-1', 'command_execution', 'failed', '2026-12-06T09:08:00Z',
+                 '{"output":"API rate limit exceeded. Resets in 2h30m."}');
+            "#,
+        )
+        .unwrap();
+
+        let mut providers = BTreeMap::new();
+        let cached_limits = HashMap::new();
+        let mut runs_5h = HashMap::new();
+        let mut runs_7d = HashMap::new();
+        let mut last_ok_at = HashMap::new();
+        let mut active_quota_resets = HashMap::new();
+
+        collect_sqlite_provider_usage(
+            &conn,
+            now,
+            &mut providers,
+            &cached_limits,
+            &mut runs_5h,
+            &mut runs_7d,
+            &mut last_ok_at,
+            &mut active_quota_resets,
+        );
+
+        assert!(
+            !active_quota_resets.contains_key("antigravity_2"),
+            "failed shell command stdout must never trigger provider quota exhaustion"
+        );
+    }
+
+    #[test]
     fn generates_distinct_short_labels() {
         assert_eq!(
             make_short_label("antigravity", "Antigravity", "antigravity"),

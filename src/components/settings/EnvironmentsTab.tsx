@@ -4,7 +4,7 @@ import { LimitRing } from "@/components/overlay/MicroGauges";
 import { SettingRow, SettingsGroup, ToggleSwitch } from "@/components/ui/Controls";
 import { discoverLinkedEnvironmentsIpc, testRemoteVmIpc } from "@/lib/tauri";
 import type { RemoteTestResult, RemoteVmConfig } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, formatResetCountdown } from "@/lib/utils";
 import { useMonitorStore } from "@/stores/monitor-store";
 
 export const EnvironmentsTab: React.FC = () => {
@@ -127,66 +127,116 @@ export const EnvironmentsTab: React.FC = () => {
       {/* Configured T3 Code Providers & Rolling Limits */}
       {snapshot.providerLimits && snapshot.providerLimits.length > 0 && (
         <SettingsGroup title="Configured providers">
-          {snapshot.providerLimits.map((prov) => (
-            <div
-              key={prov.id}
-              className="px-5 py-3.5 flex items-center justify-between gap-4"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="h-2 w-2 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: prov.quotaReached ? "#ef4444" : prov.accentColor,
-                    }}
-                  />
-                  <span className="text-[13.5px] font-medium text-[#f4f4f5] truncate">
-                    {prov.label}
-                  </span>
-                  <span className="font-mono-num text-[11px] text-[#71717a]">
-                    {prov.shortLabel}
-                  </span>
+          {snapshot.providerLimits.map((prov) => {
+            const poolName = prov.windows.find((w) => w.pool)?.pool;
+            const resetSummary = prov.windows
+              .map((w) => {
+                const cd = formatResetCountdown(w.resetsAt);
+                return cd ? `${w.label} resets in ${cd}` : null;
+              })
+              .filter(Boolean)
+              .join(" · ");
+            const subtitle = resetSummary
+              ? poolName
+                ? `${poolName} · ${resetSummary}`
+                : resetSummary
+              : !prov.windows.some((w) => w.isExact)
+                ? prov.windows[0]?.detail ?? "No live limit data yet"
+                : poolName
+                  ? `${poolName} · Individual quota`
+                  : "Individual provider quota";
+            const shared = prov.sharedWindows ?? [];
+            const sharedPoolName =
+              shared.find((w) => w.pool)?.pool ?? "Shared pool";
+
+            return (
+              <div key={prov.id} className="px-5 py-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{
+                          backgroundColor: prov.quotaReached ? "#ef4444" : prov.accentColor,
+                        }}
+                      />
+                      <span className="text-[13.5px] font-medium text-[#f4f4f5] truncate">
+                        {prov.label}
+                      </span>
+                      <span className="font-mono-num text-[11px] text-[#71717a]">
+                        {prov.shortLabel}
+                      </span>
+                    </div>
+                    <div className="text-[12px] text-[#71717a] mt-1 truncate">
+                      {subtitle}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center flex-wrap justify-end gap-x-3.5 gap-y-1.5 max-w-[300px] shrink-0">
+                    {prov.windows.map((win) => {
+                      const pct = Math.round(win.usedPercent);
+                      const ringColor = !win.isExact
+                        ? "rgba(255,255,255,0.12)"
+                        : pct >= 90
+                          ? "#ef4444"
+                          : pct >= 70
+                            ? "#eab308"
+                            : prov.accentColor;
+                      return (
+                        <div
+                          key={win.id}
+                          title={win.detail}
+                          className="flex items-center gap-1.5"
+                        >
+                          <LimitRing
+                            usedPercent={win.isExact ? win.usedPercent : 0}
+                            exhausted={win.isExact && pct >= 100}
+                            size={16}
+                            strokeColor={ringColor}
+                            trackColor="rgba(255,255,255,0.12)"
+                          />
+                          <span className="font-mono-num text-[11.5px] text-[#a1a1aa]">
+                            {win.label}
+                          </span>
+                          <span className="font-mono-num text-[12px] font-medium text-[#f4f4f5]">
+                            {win.isExact ? `${pct}%` : "—"}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-                {prov.windows[0] && (
-                  <div className="text-[12px] text-[#71717a] mt-1 truncate">
-                    {prov.windows[0].detail}
+
+                {shared.length > 0 && (
+                  <div className="flex items-center justify-between gap-3 rounded-lg bg-[#141417] border border-[rgba(255,255,255,0.05)] px-3 py-1.5 text-[11.5px]">
+                    <span className="text-[#a1a1aa] truncate">{sharedPoolName}</span>
+                    <div className="flex items-center gap-3 shrink-0 font-mono-num">
+                      {shared.map((sw) => {
+                        const pct = Math.round(sw.usedPercent);
+                        const cd = formatResetCountdown(sw.resetsAt);
+                        return (
+                          <span
+                            key={sw.id}
+                            title={cd ? `${sw.detail} (resets in ${cd})` : sw.detail}
+                            className={cn(
+                              pct >= 90
+                                ? "text-[#ef4444]"
+                                : pct >= 70
+                                  ? "text-[#facc15]"
+                                  : "text-[#d4d4d8]",
+                            )}
+                          >
+                            <span className="text-[#71717a]">{sw.label}</span>{" "}
+                            {sw.isExact ? `${pct}%` : "—"}
+                          </span>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
-
-              <div className="flex items-center flex-wrap justify-end gap-x-3.5 gap-y-1.5 max-w-[300px] shrink-0">
-                {prov.windows.map((win) => {
-                  const ringColor =
-                    win.usedPercent >= 90
-                      ? "#ef4444"
-                      : win.usedPercent >= 70
-                        ? "#eab308"
-                        : prov.accentColor;
-                  return (
-                    <div
-                      key={win.id}
-                      title={win.detail}
-                      className="flex items-center gap-1.5"
-                    >
-                      <LimitRing
-                        usedPercent={win.usedPercent}
-                        exhausted={win.usedPercent >= 100}
-                        size={16}
-                        strokeColor={ringColor}
-                        trackColor="rgba(255,255,255,0.12)"
-                      />
-                      <span className="font-mono-num text-[11.5px] text-[#a1a1aa]">
-                        {win.label}
-                      </span>
-                      <span className="font-mono-num text-[12px] font-medium text-[#f4f4f5]">
-                        {Math.round(win.usedPercent)}%
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </SettingsGroup>
       )}
 

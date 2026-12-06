@@ -144,6 +144,7 @@ async fn telemetry_loop(app: tauri::AppHandle) {
     let mut peer_ssh_bindings: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
     let mut last_limits_probe: Option<Instant> = None;
+    let mut last_limits_dir: Option<String> = None;
     let mut cached_provider_limits = Vec::new();
     let mut last_shortcut_retry = Instant::now();
 
@@ -161,11 +162,15 @@ async fn telemetry_loop(app: tauri::AppHandle) {
         .unwrap_or_default();
 
         // Refresh configured T3 Code provider limits / rolling usage windows every 5s
-        let should_refresh_limits = last_limits_probe
-            .map(|t| t.elapsed() >= Duration::from_secs(5))
-            .unwrap_or(true);
+        // (or immediately when the resolved T3 data directory changes)
+        let dir_changed = last_limits_dir.as_deref() != Some(snapshot.data_dir.as_str());
+        let should_refresh_limits = dir_changed
+            || last_limits_probe
+                .map(|t| t.elapsed() >= Duration::from_secs(5))
+                .unwrap_or(true);
         if should_refresh_limits {
             last_limits_probe = Some(Instant::now());
+            last_limits_dir = Some(snapshot.data_dir.clone());
             let dir_for_limits = std::path::PathBuf::from(snapshot.data_dir.clone());
             cached_provider_limits = tokio::task::spawn_blocking(move || {
                 provider_limits::read_provider_limits(&dir_for_limits)

@@ -86,6 +86,8 @@ export interface ProviderLimitWindow {
   resetsAt: string | null;
   isExact: boolean;
   detail: string;
+  pool?: string;
+  isShared?: boolean;
 }
 
 export interface ProviderLimitSummary {
@@ -96,6 +98,7 @@ export interface ProviderLimitSummary {
   accentColor: string;
   quotaReached: boolean;
   windows: ProviderLimitWindow[];
+  sharedWindows?: ProviderLimitWindow[];
 }
 
 export interface MonitorSnapshot {

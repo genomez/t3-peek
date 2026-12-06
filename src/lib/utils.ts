@@ -47,3 +47,17 @@ export function truncateLabel(text: string, maxLen: number): string {
   if (cleaned.length <= maxLen) return cleaned;
   return `${cleaned.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
 }
+
+export function formatResetCountdown(isoDate: string | null, nowMs = Date.now()): string | null {
+  if (!isoDate) return null;
+  const target = Date.parse(isoDate);
+  if (Number.isNaN(target)) return null;
+  const diffSec = Math.floor((target - nowMs) / 1000);
+  if (diffSec <= 0) return null;
+  const days = Math.floor(diffSec / 86_400);
+  const hours = Math.floor((diffSec % 86_400) / 3_600);
+  const mins = Math.floor((diffSec % 3_600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${Math.max(1, mins)}m`;
+}

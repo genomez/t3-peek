@@ -54,6 +54,10 @@ pub struct ProviderLimitWindow {
     pub resets_at: Option<String>,
     pub is_exact: bool,
     pub detail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<String>,
+    #[serde(default)]
+    pub is_shared: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +70,8 @@ pub struct ProviderLimitSummary {
     pub accent_color: String,
     pub quota_reached: bool,
     pub windows: Vec<ProviderLimitWindow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_windows: Vec<ProviderLimitWindow>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

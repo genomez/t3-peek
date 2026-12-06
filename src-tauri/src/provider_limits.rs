@@ -1452,19 +1452,19 @@ mod tests {
 
         fs::write(
             userdata.join("settings.json"),
-            r#"{
+            r##"{
                 "providerInstances": {
                     "antigravity": { "driver": "antigravity", "enabled": true },
                     "antigravity_2": { "driver": "antigravity", "displayName": "Antigravity", "accentColor": "#9a25eb", "enabled": true },
                     "antigravity_antigravity_375": { "driver": "antigravity", "displayName": "Antigravity-375", "accentColor": "#ff0000", "enabled": true }
                 }
-            }"#,
+            }"##,
         )
         .unwrap();
 
         fs::write(
             caches.join("antigravity.json"),
-            r#"{
+            r##"{
                 "instanceId": "antigravity",
                 "driver": "antigravity",
                 "displayName": "Antigravity",
@@ -1480,13 +1480,13 @@ mod tests {
                         { "id": "gemini-weekly", "label": "Gemini · Weekly", "kind": "weekly", "usedPercent": 12.23, "resetsAt": "2026-12-12T22:49:19Z", "windowDurationMins": 10080 }
                     ]
                 }
-            }"#,
+            }"##,
         )
         .unwrap();
 
         fs::write(
             caches.join("antigravity_2.json"),
-            r#"{
+            r##"{
                 "instanceId": "antigravity_2",
                 "driver": "antigravity",
                 "displayName": "Antigravity",
@@ -1503,13 +1503,13 @@ mod tests {
                         { "id": "gemini-weekly", "label": "Gemini · Weekly", "kind": "weekly", "usedPercent": 0, "windowDurationMins": 10080 }
                     ]
                 }
-            }"#,
+            }"##,
         )
         .unwrap();
 
         fs::write(
             caches.join("antigravity_antigravity_375.json"),
-            r#"{
+            r##"{
                 "instanceId": "antigravity_antigravity_375",
                 "driver": "antigravity",
                 "displayName": "Antigravity-375",
@@ -1526,7 +1526,7 @@ mod tests {
                         { "id": "gemini-weekly", "label": "Gemini · Weekly", "kind": "weekly", "usedPercent": 80.0, "resetsAt": "2026-12-12T21:51:22Z", "windowDurationMins": 10080 }
                     ]
                 }
-            }"#,
+            }"##,
         )
         .unwrap();
 

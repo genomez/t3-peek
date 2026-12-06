@@ -1,42 +1,81 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Download, Loader2, X } from "lucide-react";
+import { LimitRing } from "./MicroGauges";
 import {
   openInT3Ipc,
   openSettingsWindowIpc,
   setClickThroughLockedIpc,
 } from "@/lib/tauri";
-import type { MonitorSettings, MonitorSnapshot, ThreadSummary } from "@/lib/types";
-import { cn, compactModelName, formatElapsed, formatRelativeTime, truncateLabel } from "@/lib/utils";
+import type {
+  MonitorSettings,
+  MonitorSnapshot,
+  ProviderLimitSummary,
+  ThreadSummary,
+} from "@/lib/types";
+import {
+  cn,
+  compactModelName,
+  formatElapsed,
+  formatRelativeTime,
+  formatResetCountdown,
+  truncateLabel,
+} from "@/lib/utils";
 import { useMonitorStore } from "@/stores/monitor-store";
+
+export type PopoverTab = "all" | "active" | "waiting" | "cloud" | "limits";
 
 interface ThreadPopoverProps {
   snapshot: MonitorSnapshot;
   settings: MonitorSettings;
   nowMs: number;
   expandUpward: boolean;
+  initialTab?: PopoverTab;
   onClose: () => void;
   onTogglePlacement?: () => void;
   previewMode?: boolean;
 }
 
-type FilterTab = "all" | "active" | "waiting" | "cloud";
+function formatIndividualSubtitle(prov: ProviderLimitSummary, nowMs: number): string {
+  const pool = prov.windows.find((w) => w.pool)?.pool;
+  const resetParts = prov.windows
+    .map((w) => {
+      const cd = formatResetCountdown(w.resetsAt, nowMs);
+      return cd ? `${w.label} resets in ${cd}` : null;
+    })
+    .filter(Boolean);
+  if (resetParts.length > 0) {
+    return pool ? `${pool} · ${resetParts.join(" · ")}` : resetParts.join(" · ");
+  }
+  if (!prov.windows.some((w) => w.isExact)) {
+    return prov.windows[0]?.detail ?? "No live limit data yet";
+  }
+  return pool ? `${pool} · Individual quota` : "Individual provider quota";
+}
 
 export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
   snapshot,
   settings,
   nowMs,
   expandUpward,
+  initialTab = "all",
   onClose,
   onTogglePlacement,
   previewMode = false,
 }) => {
-  const [filter, setFilter] = useState<FilterTab>("all");
+  const [filter, setFilter] = useState<PopoverTab>(initialTab);
   const platform = useMonitorStore((s) => s.platform);
   const availableUpdate = useMonitorStore((s) => s.availableUpdate);
   const updateStatus = useMonitorStore((s) => s.updateStatus);
   const installAvailableUpdate = useMonitorStore((s) => s.installAvailableUpdate);
   const dark = settings.themeMode === "dark";
   const updating = updateStatus === "downloading" || updateStatus === "installing";
+
+  useEffect(() => {
+    setFilter(initialTab);
+  }, [initialTab]);
+
+  const providerLimits = snapshot.providerLimits ?? [];
+  const hasLimits = providerLimits.length > 0;
 
   const remoteEnvs = useMemo(
     () => snapshot.environments.filter((e) => e.kind !== "local"),
@@ -160,8 +199,9 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
             ["all", "All"],
             ["active", `Active (${activeThreads.length})`],
             ["waiting", `Waiting (${waitingThreads.length})`],
+            ...(hasLimits ? [["limits", "Limits"]] : []),
             ...(hasRemote ? [["cloud", "Cloud"]] : []),
-          ] as [FilterTab, string][]
+          ] as [PopoverTab, string][]
         ).map(([key, label]) => {
           const active = filter === key;
           return (
@@ -184,8 +224,151 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
         })}
       </div>
 
-      {/* Clean Thread Rows */}
+      {/* Clean Thread / Limits Rows */}
       <div className="max-h-[288px] overflow-y-auto py-1">
+        {filter === "limits" ? (
+          providerLimits.length === 0 ? (
+            <div className="py-8 px-4 text-center text-[12px]" style={{ color: textMuted }}>
+              No provider limits available
+            </div>
+          ) : (
+            <div className="divide-y" style={{ borderColor: borderCol }}>
+              {providerLimits.map((prov) => {
+                const shared = prov.sharedWindows ?? [];
+                const sharedPoolName =
+                  shared.find((w) => w.pool)?.pool ?? "Shared pool";
+                const trackColor = dark
+                  ? "rgba(255, 255, 255, 0.12)"
+                  : "rgba(12, 17, 29, 0.12)";
+                return (
+                  <div key={prov.id} className="px-4 py-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="h-2 w-2 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: prov.quotaReached
+                              ? "#ef4444"
+                              : prov.accentColor,
+                          }}
+                        />
+                        <span
+                          className="text-[12.5px] font-medium truncate"
+                          style={{ color: textPrimary }}
+                        >
+                          {prov.label}
+                        </span>
+                        <span
+                          className="font-mono-num text-[10.5px] shrink-0"
+                          style={{ color: textMuted }}
+                        >
+                          {prov.shortLabel}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0">
+                        {prov.windows.map((win) => {
+                          const pct = Math.round(win.usedPercent);
+                          const ringColor = !win.isExact
+                            ? trackColor
+                            : pct >= 90
+                              ? "#ef4444"
+                              : pct >= 70
+                                ? "#eab308"
+                                : prov.accentColor;
+                          return (
+                            <div
+                              key={win.id}
+                              title={win.detail}
+                              className="flex items-center gap-1.5"
+                            >
+                              <LimitRing
+                                usedPercent={win.isExact ? win.usedPercent : 0}
+                                exhausted={win.isExact && pct >= 100}
+                                size={14}
+                                strokeColor={ringColor}
+                                trackColor={trackColor}
+                              />
+                              <span
+                                className="font-mono-num text-[11px]"
+                                style={{ color: textMuted }}
+                              >
+                                {win.label}
+                              </span>
+                              <span
+                                className="font-mono-num text-[11.5px] font-medium"
+                                style={{
+                                  color:
+                                    win.isExact && pct >= 90
+                                      ? "#ef4444"
+                                      : textPrimary,
+                                }}
+                              >
+                                {win.isExact ? `${pct}%` : "—"}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div
+                      className="text-[11px] truncate pl-4"
+                      style={{ color: textMuted }}
+                    >
+                      {formatIndividualSubtitle(prov, nowMs)}
+                    </div>
+
+                    {shared.length > 0 && (
+                      <div
+                        className="ml-4 flex items-center justify-between gap-2 rounded-md px-2 py-1 text-[11px]"
+                        style={{
+                          backgroundColor: dark
+                            ? "rgba(255, 255, 255, 0.03)"
+                            : "rgba(12, 17, 29, 0.035)",
+                        }}
+                      >
+                        <span className="truncate" style={{ color: textSecondary }}>
+                          {sharedPoolName}
+                        </span>
+                        <div className="flex items-center gap-2.5 shrink-0 font-mono-num">
+                          {shared.map((sw) => {
+                            const pct = Math.round(sw.usedPercent);
+                            const cd = formatResetCountdown(sw.resetsAt, nowMs);
+                            return (
+                              <span
+                                key={sw.id}
+                                title={
+                                  cd
+                                    ? `${sw.detail} (resets in ${cd})`
+                                    : sw.detail
+                                }
+                                style={{
+                                  color:
+                                    pct >= 90
+                                      ? "#ef4444"
+                                      : pct >= 70
+                                        ? dark
+                                          ? "#facc15"
+                                          : "#b45309"
+                                        : textSecondary,
+                                }}
+                              >
+                                <span style={{ color: textMuted }}>{sw.label}</span>{" "}
+                                {sw.isExact ? `${pct}%` : "—"}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : (
+        <>
         {filter === "cloud" && remoteEnvs.length > 0 && (
           <div
             className="px-4 py-2 space-y-1.5"
@@ -341,6 +524,8 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
               </button>
             );
           })
+        )}
+        </>
         )}
       </div>
 

@@ -123,20 +123,20 @@ function classifyVmDot(env: EnvironmentSummary): VmDotVisual {
     !isOfflineOrUnreachable &&
     (errLower.includes("timed out") || errLower.includes("timeout"));
 
-  if (env.workingCount > 0) {
-    return {
-      color: "#14b8a6",
-      pulsing: true,
-      label: `${env.label} — Running ${env.workingCount} thread${env.workingCount === 1 ? "" : "s"}`,
-      severity: "running",
-    };
-  }
   if (env.attentionCount > 0) {
     return {
       color: "#eab308",
       pulsing: false,
       label: `${env.label} — ${env.attentionCount} waiting for input`,
       severity: "warning",
+    };
+  }
+  if (env.workingCount > 0) {
+    return {
+      color: "#14b8a6",
+      pulsing: true,
+      label: `${env.label} — Running ${env.workingCount} thread${env.workingCount === 1 ? "" : "s"}`,
+      severity: "running",
     };
   }
   if (isOfflineOrUnreachable) {
@@ -373,11 +373,11 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     (currentThread.pendingRequestCount > 0 || currentThread.status === "waiting");
   const currentTitle = currentThread ? getThreadDisplayLabel(currentThread) : "";
 
-  const vmHighlight = vmDots.some((d) => d.severity === "error")
-    ? "rose"
-    : vmDots.some((d) => d.severity === "warning")
-      ? "amber"
-      : "none";
+  // Only tint the VM pill amber when a remote VM actively needs user input;
+  // offline VMs are already indicated by their individual red dot.
+  const vmHighlight = remoteEnvs.some((e) => e.attentionCount > 0)
+    ? "amber"
+    : "none";
 
   const maxVisibleLimits = compact ? 4 : 5;
   const visibleProviderLimits = providerLimits.slice(0, maxVisibleLimits);

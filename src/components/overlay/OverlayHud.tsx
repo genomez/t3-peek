@@ -620,7 +620,12 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           onClick={() => openPopoverTab("limits")}
           title="Individual provider limits — hover for %, click a ring to toggle 5h / 7d, click LIM for full breakdown"
         >
-          <div className="flex items-center gap-2.5 flex-wrap justify-end">
+          <div
+            className={cn(
+              "flex items-center gap-2.5",
+              isHorizontal ? "flex-nowrap" : "flex-wrap justify-end",
+            )}
+          >
             {visibleProviderLimits.map((prov) => {
               const winCount = prov.windows.length;
               const activeIdx = winCount > 0 ? (limitWindowIdx[prov.id] ?? 0) % winCount : 0;
@@ -664,7 +669,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                     setHoveredLimitId((cur) => (cur === prov.id ? null : cur))
                   }
                   title={tip}
-                  className="pressable inline-flex items-center gap-1 rounded-full bg-transparent border-0 p-0 cursor-pointer outline-none"
+                  className="pressable inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-full bg-transparent border-0 p-0 cursor-pointer outline-none"
                 >
                   {effectiveGaugeStyle === "ring" ? (
                     <LimitRing
@@ -685,7 +690,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                     />
                   )}
                   <span
-                    className="tabular-nums font-medium leading-none"
+                    className="tabular-nums font-medium leading-none whitespace-nowrap"
                     style={{
                       fontSize: Math.max(9.5, valueSize - 2),
                       fontFamily: pillFontFamily,

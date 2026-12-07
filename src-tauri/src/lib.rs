@@ -25,6 +25,19 @@ pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            let minimized = argv.iter().any(|a| a == "--minimized");
+            if !minimized {
+                tray::show_settings_window(app);
+            }
+            if let Some(mgr) = app.try_state::<SettingsManager>() {
+                let settings = mgr.get();
+                if settings.overlay_visible {
+                    window_manager::apply_overlay_layout(app, &settings);
+                }
+                ensure_shortcuts_registered(app, &settings);
+            }
+        }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),

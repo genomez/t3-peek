@@ -350,6 +350,12 @@ fn disambiguate_labels(results: &mut [ProviderLimitSummary]) {
         *short_counts.entry(item.short_label.clone()).or_insert(0) += 1;
     }
 
+    let mut used_shorts: std::collections::HashSet<String> = results
+        .iter()
+        .filter(|item| short_counts.get(&item.short_label).copied().unwrap_or(0) == 1)
+        .map(|item| item.short_label.clone())
+        .collect();
+
     let mut full_seen: HashMap<String, usize> = HashMap::new();
     let mut short_seen: HashMap<String, usize> = HashMap::new();
     for item in results.iter_mut() {
@@ -372,9 +378,22 @@ fn disambiguate_labels(results: &mut [ProviderLimitSummary]) {
         }
 
         if short_counts.get(&item.short_label).copied().unwrap_or(0) > 1 {
-            let n = short_seen.entry(item.short_label.clone()).or_insert(0);
+            let base = item.short_label.clone();
+            let n = short_seen.entry(base.clone()).or_insert(0);
             *n += 1;
-            item.short_label = format!("{}{}", item.short_label, n);
+            if *n == 1 && !used_shorts.contains(&base) {
+                used_shorts.insert(base);
+            } else {
+                let mut suffix = *n;
+                loop {
+                    let candidate = format!("{base}{suffix}");
+                    if used_shorts.insert(candidate.clone()) {
+                        item.short_label = candidate;
+                        break;
+                    }
+                    suffix += 1;
+                }
+            }
         }
     }
 }
@@ -1229,41 +1248,99 @@ fn pretty_provider_label(id: &str, driver: &str) -> String {
     }
 }
 
+fn driver_short_code(driver: &str) -> Option<&'static str> {
+    match driver {
+        "antigravity" => Some("AG"),
+        "claudeAgent" | "claude" => Some("CL"),
+        "codex" => Some("CX"),
+        "grok" => Some("GK"),
+        "cursor" => Some("CR"),
+        _ => None,
+    }
+}
+
+fn driver_default_name(driver: &str) -> Option<&'static str> {
+    match driver {
+        "antigravity" => Some("Antigravity"),
+        "claudeAgent" | "claude" => Some("Claude"),
+        "codex" => Some("Codex"),
+        "grok" => Some("Grok"),
+        "cursor" => Some("Cursor"),
+        _ => None,
+    }
+}
+
+fn truncate_short_label(text: &str, max_chars: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max_chars {
+        return text.to_string();
+    }
+    let truncated: String = chars.into_iter().take(max_chars).collect();
+    truncated.trim_end_matches([' ', '-', '_']).to_string()
+}
+
 fn make_short_label(id: &str, label: &str, driver: &str) -> String {
-    if let Some(last) = label.split(['-', '_', ' ']).next_back() {
-        if !last.is_empty() && last.len() <= 3 && last.chars().all(|c| c.is_ascii_digit()) {
-            if driver == "antigravity" {
-                return if last.len() == 1 {
-                    format!("AG{last}")
+    const MAX_SHORT_LABEL_CHARS: usize = 12;
+    let trimmed = label.trim();
+    let code = driver_short_code(driver);
+    let default_name = driver_default_name(driver);
+
+    // 1. Generic default driver name (e.g. "Antigravity", "Claude", "Codex"): keep crisp 2-letter
+    //    codes ("AG", "AG2", "CL", "CX") while still honoring numeric suffixes on the instance ID.
+    let is_generic_default = trimmed.is_empty()
+        || default_name
+            .map(|d| trimmed.eq_ignore_ascii_case(d))
+            .unwrap_or(false);
+
+    if is_generic_default {
+        if let Some(last) = id.split(['-', '_']).next_back() {
+            if !last.is_empty() && last.len() <= 3 && last.chars().all(|c| c.is_ascii_digit()) {
+                return if let Some(prefix) = code {
+                    if last.len() == 1 {
+                        format!("{prefix}{last}")
+                    } else {
+                        format!("{prefix}-{last}")
+                    }
                 } else {
                     last.to_string()
                 };
             }
-            return last.to_string();
+        }
+        return code.map(str::to_string).unwrap_or_else(|| {
+            trimmed
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .take(2)
+                .collect::<String>()
+                .to_ascii_uppercase()
+        });
+    }
+
+    // 2. Verbose driver-prefixed names (e.g. "Antigravity-375", "Antigravity 2", "Antigravity Work",
+    //    "Claude Personal"): shorten the driver word to its compact code so it stays readable on the pill.
+    if let (Some(full_name), Some(prefix)) = (default_name, code) {
+        if trimmed.len() > full_name.len()
+            && trimmed
+                .get(..full_name.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(full_name))
+        {
+            let rest = &trimmed[full_name.len()..];
+            if matches!(rest.chars().next(), Some(' ' | '-' | '_')) {
+                let suffix = rest.trim_start_matches([' ', '-', '_']).trim();
+                if !suffix.is_empty() {
+                    if suffix.len() == 1 && suffix.chars().all(|c| c.is_ascii_digit()) {
+                        return format!("{prefix}{suffix}");
+                    }
+                    let combined = format!("{prefix}-{suffix}");
+                    return truncate_short_label(&combined, MAX_SHORT_LABEL_CHARS);
+                }
+            }
         }
     }
-    if let Some(last) = id.split(['-', '_']).next_back() {
-        if !last.is_empty() && last.len() <= 3 && last.chars().all(|c| c.is_ascii_digit()) {
-            return if driver == "antigravity" && last.len() == 1 {
-                format!("AG{last}")
-            } else {
-                last.to_string()
-            };
-        }
-    }
-    match driver {
-        "antigravity" => "AG".to_string(),
-        "claudeAgent" | "claude" => "CL".to_string(),
-        "codex" => "CX".to_string(),
-        "grok" => "GK".to_string(),
-        "cursor" => "CR".to_string(),
-        _ => label
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .take(2)
-            .collect::<String>()
-            .to_ascii_uppercase(),
-    }
+
+    // 3. Custom user-defined displayName (e.g. "AG-mm", "AG-mm-2", "AG-375", "AG-saim0", "Work"):
+    //    show the user's chosen name directly on the HUD pill.
+    truncate_short_label(trimmed, MAX_SHORT_LABEL_CHARS)
 }
 
 fn default_accent_for_driver(driver: &str) -> String {
@@ -1556,7 +1633,7 @@ mod tests {
 
         assert_eq!(ags[2].id, "antigravity_antigravity_375");
         assert_eq!(ags[2].label, "Antigravity-375");
-        assert_eq!(ags[2].short_label, "375");
+        assert_eq!(ags[2].short_label, "AG-375");
         assert_eq!(ags[2].windows[0].used_percent, 7.0);
         assert_eq!(ags[2].windows[1].used_percent, 80.0);
     }
@@ -1634,6 +1711,7 @@ mod tests {
 
     #[test]
     fn generates_distinct_short_labels() {
+        // Generic defaults keep crisp 2-letter codes
         assert_eq!(
             make_short_label("antigravity", "Antigravity", "antigravity"),
             "AG"
@@ -1643,13 +1721,96 @@ mod tests {
             "AG2"
         );
         assert_eq!(
-            make_short_label("antigravity_antigravity_375", "Antigravity-375", "antigravity"),
-            "375"
+            make_short_label("antigravity_2", "Antigravity 2", "antigravity"),
+            "AG2"
         );
         assert_eq!(
             make_short_label("claudeAgent", "Claude", "claudeAgent"),
             "CL"
         );
+        assert_eq!(
+            make_short_label("claudeAgent_2", "Claude", "claudeAgent"),
+            "CL2"
+        );
         assert_eq!(make_short_label("codex", "Codex", "codex"), "CX");
+
+        // Verbose driver-prefixed labels shorten the driver word cleanly
+        assert_eq!(
+            make_short_label("antigravity_antigravity_375", "Antigravity-375", "antigravity"),
+            "AG-375"
+        );
+        assert_eq!(
+            make_short_label("antigravity_work", "Antigravity Work", "antigravity"),
+            "AG-Work"
+        );
+        assert_eq!(
+            make_short_label("claudeAgent_work", "Claude Personal", "claudeAgent"),
+            "CL-Personal"
+        );
+
+        // Custom user-assigned display names appear verbatim on the HUD pill
+        assert_eq!(
+            make_short_label("antigravity", "AG-mm", "antigravity"),
+            "AG-mm"
+        );
+        assert_eq!(
+            make_short_label("antigravity_2", "AG-mm-2", "antigravity"),
+            "AG-mm-2"
+        );
+        assert_eq!(
+            make_short_label("antigravity_antigravity_375", "AG-375", "antigravity"),
+            "AG-375"
+        );
+        assert_eq!(
+            make_short_label("antigravity_antigravity_saim0", "AG-saim0", "antigravity"),
+            "AG-saim0"
+        );
+
+        // Overlong custom display names truncate cleanly without trailing separators
+        assert_eq!(
+            make_short_label("antigravity_custom", "My-Super-Long-Provider", "antigravity"),
+            "My-Super-Lon"
+        );
+    }
+
+    #[test]
+    fn disambiguates_duplicate_short_labels_without_collisions() {
+        let mut items = vec![
+            ProviderLimitSummary {
+                id: "antigravity".to_string(),
+                driver: "antigravity".to_string(),
+                label: "Antigravity".to_string(),
+                short_label: "AG".to_string(),
+                accent_color: "#38bdf8".to_string(),
+                quota_reached: false,
+                windows: Vec::new(),
+                shared_windows: Vec::new(),
+            },
+            ProviderLimitSummary {
+                id: "antigravity_2".to_string(),
+                driver: "antigravity".to_string(),
+                label: "Antigravity 2".to_string(),
+                short_label: "AG2".to_string(),
+                accent_color: "#9a25eb".to_string(),
+                quota_reached: false,
+                windows: Vec::new(),
+                shared_windows: Vec::new(),
+            },
+            ProviderLimitSummary {
+                id: "antigravity_extra".to_string(),
+                driver: "antigravity".to_string(),
+                label: "Antigravity".to_string(),
+                short_label: "AG".to_string(),
+                accent_color: "#ff0000".to_string(),
+                quota_reached: false,
+                windows: Vec::new(),
+                shared_windows: Vec::new(),
+            },
+        ];
+
+        disambiguate_labels(&mut items);
+        assert_eq!(items[0].short_label, "AG");
+        assert_eq!(items[1].short_label, "AG2");
+        assert_eq!(items[2].short_label, "AG3");
     }
 }

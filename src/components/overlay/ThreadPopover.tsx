@@ -122,7 +122,7 @@ export const ThreadPopover: React.FC<ThreadPopoverProps> = ({
   return (
     <div
       className={cn(
-        "w-[380px] max-w-[calc(100vw-16px)] rounded-[14px] overflow-hidden",
+        "w-[380px] shrink-0 rounded-[14px] overflow-hidden",
         expandUpward ? "popover-enter-up mb-2" : "popover-enter-down mt-2",
       )}
       style={{

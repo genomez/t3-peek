@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { OverlayHud } from "@/components/overlay/OverlayHud";
 import { syncOverlayDimensions } from "@/lib/tauri";
 import { useMonitorStore } from "@/stores/monitor-store";
@@ -15,9 +15,15 @@ export const OverlayApp: React.FC = () => {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const hasFloatingShadow =
-    settings.placementMode === "floating" && settings.pillShadow;
+  const isTaskbar = settings.placementMode === "taskbar";
+  const hasFloatingShadow = !isTaskbar && settings.pillShadow;
   const padPx = hasFloatingShadow ? 16 : 3;
+  const alignRight =
+    (isTaskbar && settings.taskbarSide === "leftOfTray") ||
+    (!isTaskbar && settings.anchor.endsWith("Right"));
+  const alignCenter =
+    !isTaskbar &&
+    (settings.anchor === "topCenter" || settings.anchor === "bottomCenter");
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;
@@ -47,7 +53,7 @@ export const OverlayApp: React.FC = () => {
     };
   }, [popoverOpen]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
@@ -68,6 +74,7 @@ export const OverlayApp: React.FC = () => {
     popoverOpen,
     padPx,
     settings.placementMode,
+    settings.taskbarSide,
     settings.orientation,
     settings.anchor,
     settings.hudPreset,
@@ -91,19 +98,23 @@ export const OverlayApp: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen w-max flex bg-transparent"
+      className="min-h-screen min-w-full w-max flex bg-transparent"
       style={{
         padding: padPx,
         alignItems:
-          (settings.placementMode === "taskbar" && platform !== "macos") ||
-          (settings.placementMode === "floating" && settings.anchor.startsWith("bottom"))
+          (isTaskbar && platform !== "macos") ||
+          (!isTaskbar && settings.anchor.startsWith("bottom"))
             ? "flex-end"
             : "flex-start",
-        justifyContent: "flex-start",
+        justifyContent: alignRight
+          ? "flex-end"
+          : alignCenter
+            ? "center"
+            : "flex-start",
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <div ref={containerRef} className="w-fit h-fit">
+      <div ref={containerRef} className="w-fit h-fit shrink-0">
         <OverlayHud
           snapshot={snapshot}
           settings={settings}

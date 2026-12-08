@@ -271,6 +271,9 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const alignRight =
     (isTaskbar && settings.taskbarSide === "leftOfTray") ||
     (!isTaskbar && settings.anchor.endsWith("Right"));
+  const alignCenter =
+    !isTaskbar &&
+    (settings.anchor === "topCenter" || settings.anchor === "bottomCenter");
 
   const remoteEnvs = useMemo(
     () => snapshot.environments.filter((e) => e.kind !== "local"),
@@ -805,7 +808,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     <div
       className={cn(
         "flex flex-col w-fit",
-        alignRight ? "items-end" : "items-start",
+        alignRight ? "items-end" : alignCenter ? "items-center" : "items-start",
         expandUpward ? "justify-end" : "justify-start",
       )}
     >

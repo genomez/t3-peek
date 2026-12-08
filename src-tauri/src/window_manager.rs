@@ -293,12 +293,20 @@ fn compute_taskbar_position(
         let x = match side {
             TaskbarSide::LeftOfTray => {
                 let tray_left = tb.tray_left.unwrap_or(tb.right - (220.0 * scale) as i32);
-                (tray_left - w_i - scaled_offset).max(tb.left + 8)
+                (tray_left - w_i - scaled_offset)
+                    .min(tb.right - w_i - 8)
+                    .max(tb.left + 8)
             }
-            TaskbarSide::LeftEdge => tb.left + (12.0 * scale).round() as i32 + scaled_offset,
+            TaskbarSide::LeftEdge => {
+                (tb.left + (12.0 * scale).round() as i32 + scaled_offset)
+                    .min(tb.right - w_i - 8)
+                    .max(tb.left + 8)
+            }
             TaskbarSide::CenterRight => {
                 let mid = tb.left + (tb.right - tb.left) / 2;
-                (mid + (160.0 * scale).round() as i32 + scaled_offset).min(tb.right - w_i - 12)
+                (mid + (160.0 * scale).round() as i32 + scaled_offset)
+                    .min(tb.right - w_i - 12)
+                    .max(tb.left + 8)
             }
         };
         return (x, y);

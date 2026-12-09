@@ -1,76 +1,37 @@
-name: Release
+name: Build Windows installer
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  publish-tauri:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows-latest
-            args: "--target x86_64-pc-windows-msvc"
-            target: x86_64-pc-windows-msvc
-          - platform: macos-latest
-            args: "--target aarch64-apple-darwin"
-            target: aarch64-apple-darwin
-          - platform: macos-latest
-            args: "--target x86_64-apple-darwin"
-            target: x86_64-apple-darwin
-
-    runs-on: ${{ matrix.platform }}
+  windows:
+    name: Windows x64 NSIS installer
+    if: github.ref == 'refs/heads/local-build'
+    runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
       - uses: pnpm/action-setup@v4
         with:
           version: 10
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
-
+          targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-
       - run: pnpm install --frozen-lockfile
-
-      - name: Build and publish Tauri release artifacts
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - run: pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis
+      - uses: actions/upload-artifact@v4
         with:
-          tagName: v__VERSION__
-          releaseName: "T3 Peek v__VERSION__"
-          releaseBody: "T3 Peek: minimal desktop HUD and taskbar companion for T3 Code. Installers for Windows (NSIS/MSI) and macOS (Apple Silicon & Intel DMG)."
-          releaseDraft: true
-          prerelease: false
-          includeUpdaterJson: true
-          args: ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
-
-  publish-release:
-    needs: publish-tauri
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Publish release once all platform artifacts are uploaded
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="v$(node -p "require('./package.json').version")"
-          gh release edit "$TAG" --draft=false
+          name: t3-peek-windows-x64
+          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          compression-level: 0

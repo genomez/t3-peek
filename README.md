@@ -10,11 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/saim-x/t3-peek/releases/latest"><strong>Download Latest Release</strong></a>
+  <a href="https://github.com/genomez/t3-peek/actions/workflows/release.yml?query=branch%3Alocal-build"><strong>Windows Build Artifacts</strong></a>
   &nbsp;·&nbsp;
-  Windows 10/11 &amp; macOS 12+
-  &nbsp;·&nbsp;
-  4.8 MB installer
+  Windows 10/11 x64
 </p>
 
 <p align="center">
@@ -23,28 +21,10 @@
 
 ## Download & Install
 
-### Install with your AI agent
-
-Paste this prompt into T3 Code (or any coding agent) to download and install the right build for your machine automatically:
-
-```text
-Install T3 Peek from the latest GitHub release at https://github.com/saim-x/t3-peek/releases/latest. Detect my OS and CPU architecture: on Windows x64 download the latest `T3.Peek_*_x64-setup.exe` and launch the installer; on macOS download the matching `.dmg` (`aarch64` for Apple Silicon or `x64` for Intel), copy `T3 Peek.app` to `/Applications`, clear the quarantine attribute with `xattr -cr "/Applications/T3 Peek.app"`, and open it.
-```
-
-### Manual download
-
-Grab the installer for your system from [**GitHub Releases**](https://github.com/saim-x/t3-peek/releases/latest):
-
-| Platform | Download | Size |
-| --- | --- | --- |
-| **Windows (x64)** | `T3.Peek_*_x64-setup.exe` *(recommended)* or `.msi` | **4.8 MB** |
-| **macOS (Apple Silicon)** | `T3.Peek_*_aarch64.dmg` | **5.8 MB** |
-| **macOS (Intel)** | `T3.Peek_*_x64.dmg` | **6.1 MB** |
+Open a successful [**Windows installer workflow run**](https://github.com/genomez/t3-peek/actions/workflows/release.yml?query=branch%3Alocal-build) for `local-build`. Download and extract the `t3-peek-windows-x64` artifact, which contains the unsigned Windows x64 `*-setup.exe` installer.
 
 Launch **T3 Peek** and it automatically detects your local [T3 Code](https://t3.codes) installation with no extra setup.
 
-- **Windows SmartScreen:** Because T3 Peek is an independent open-source app without a paid EV certificate, Windows may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway**.
-- **macOS Gatekeeper:** If macOS blocks the app on first open, right-click **T3 Peek.app → Open** (or run `xattr -cr "/Applications/T3 Peek.app"`).
 - **Manual updates:** This build disables update checks and installation. Download a new Windows installer from the build workflow's Actions artifacts.
 
 ## What's on the pill
@@ -109,7 +89,7 @@ pnpm lint
 pnpm test
 pnpm build
 cargo test --manifest-path src-tauri/Cargo.toml
-pnpm tauri:build
+pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis
 ```
 
 </details>

@@ -261,8 +261,6 @@ pub struct MonitorSettings {
     pub taskbar_auto_fit: bool,
     #[serde(default)]
     pub scroll_thread_title: bool,
-    #[serde(default = "default_true")]
-    pub auto_check_updates: bool,
     pub label_font_size: u32,
     pub value_font_size: u32,
     pub show_working_pill: bool,
@@ -311,7 +309,6 @@ impl Default for MonitorSettings {
             pill_shadow: true,
             taskbar_auto_fit: true,
             scroll_thread_title: false,
-            auto_check_updates: true,
             label_font_size: 11,
             value_font_size: 13,
             show_working_pill: true,

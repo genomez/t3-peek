@@ -149,7 +149,6 @@ export interface MonitorSettings {
   pillShadow: boolean;
   taskbarAutoFit: boolean;
   scrollThreadTitle: boolean;
-  autoCheckUpdates: boolean;
   labelFontSize: number;
   valueFontSize: number;
   showWorkingPill: boolean;
@@ -221,7 +220,6 @@ export const DEFAULT_SETTINGS: MonitorSettings = {
   pillShadow: true,
   taskbarAutoFit: true,
   scrollThreadTitle: false,
-  autoCheckUpdates: true,
   labelFontSize: 11,
   valueFontSize: 13,
   showWorkingPill: true,

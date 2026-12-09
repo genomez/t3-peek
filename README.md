@@ -45,7 +45,7 @@ Launch **T3 Peek** and it automatically detects your local [T3 Code](https://t3.
 
 - **Windows SmartScreen:** Because T3 Peek is an independent open-source app without a paid EV certificate, Windows may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway**.
 - **macOS Gatekeeper:** If macOS blocks the app on first open, right-click **T3 Peek.app → Open** (or run `xattr -cr "/Applications/T3 Peek.app"`).
-- **Auto-updates:** T3 Peek checks for new releases automatically on launch and updates in one click.
+- **Manual updates:** This build disables update checks and installation. Download a new Windows installer from the build workflow's Actions artifacts.
 
 ## What's on the pill
 

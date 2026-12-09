@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Download, Loader2, Volume2 } from "lucide-react";
+import { Volume2 } from "lucide-react";
 import logoUrl from "@/assets/logo.png";
 import {
   KeycapSequence,
@@ -17,14 +17,8 @@ export const AlertsTab: React.FC = () => {
   const snapshot = useMonitorStore((s) => s.snapshot);
   const appVersion = useMonitorStore((s) => s.appVersion);
   const platform = useMonitorStore((s) => s.platform);
-  const availableUpdate = useMonitorStore((s) => s.availableUpdate);
-  const updateStatus = useMonitorStore((s) => s.updateStatus);
-  const updateProgress = useMonitorStore((s) => s.updateProgress);
-  const updateMessage = useMonitorStore((s) => s.updateMessage);
   const updateSettings = useMonitorStore((s) => s.updateSettings);
   const resetSettings = useMonitorStore((s) => s.resetSettings);
-  const checkForUpdates = useMonitorStore((s) => s.checkForUpdates);
-  const installAvailableUpdate = useMonitorStore((s) => s.installAvailableUpdate);
 
   const [autoStart, setAutoStart] = useState(false);
 
@@ -37,10 +31,6 @@ export const AlertsTab: React.FC = () => {
     const actual = await setAutoStartIpc(enabled);
     setAutoStart(actual);
   };
-
-  const checking = updateStatus === "checking";
-  const installing =
-    updateStatus === "downloading" || updateStatus === "installing";
 
   return (
     <div className="space-y-7">
@@ -168,18 +158,7 @@ export const AlertsTab: React.FC = () => {
         />
       </SettingsGroup>
 
-      <SettingsGroup title="Updates & about">
-        <SettingRow
-          label="Check for updates on launch"
-          control={
-            <ToggleSwitch
-              checked={settings.autoCheckUpdates}
-              onCheckedChange={(v) => void updateSettings({ autoCheckUpdates: v })}
-              ariaLabel="Toggle automatic update checks"
-            />
-          }
-        />
-
+      <SettingsGroup title="About">
         <div className="px-5 py-4 space-y-3">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-2.5 text-[13px] text-[#a1a1aa] min-w-0">
@@ -199,31 +178,6 @@ export const AlertsTab: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {availableUpdate ? (
-                <button
-                  type="button"
-                  onClick={() => void installAvailableUpdate()}
-                  disabled={installing}
-                  className="pressable inline-flex items-center gap-1.5 rounded-md bg-[#f4f4f5] hover:bg-white px-3 py-1.5 text-[12px] font-medium text-[#101012] cursor-pointer disabled:opacity-60"
-                >
-                  {installing ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5" strokeWidth={1.8} />
-                  )}
-                  {installing ? "Updating…" : `Install v${availableUpdate.version}`}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void checkForUpdates({ silent: false })}
-                  disabled={checking}
-                  className="pressable inline-flex items-center gap-1.5 rounded-md border border-[rgba(255,255,255,0.10)] bg-[#1d1d21] hover:bg-[#27272a] px-3 py-1.5 text-[12px] font-medium text-[#f4f4f5] cursor-pointer disabled:opacity-50"
-                >
-                  {checking && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Check updates
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => void resetSettings()}
@@ -234,18 +188,7 @@ export const AlertsTab: React.FC = () => {
             </div>
           </div>
 
-          {installing && updateProgress !== null && (
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#27272a]">
-              <div
-                className="h-full rounded-full bg-[#f4f4f5] transition-all duration-150"
-                style={{ width: `${updateProgress}%` }}
-              />
-            </div>
-          )}
-
-          {updateMessage && (
-            <div className="text-[12px] text-[#a1a1aa]">{updateMessage}</div>
-          )}
+          <div className="text-[12px] text-[#a1a1aa]">This build uses manual updates.</div>
         </div>
       </SettingsGroup>
     </div>

@@ -25,6 +25,12 @@ impl SettingsManager {
             .unwrap_or_default()
     }
 
+    pub fn peer_ssh_discovery_enabled(&self) -> bool {
+        self.state.read().is_ok_and(|settings| {
+            settings.include_linked_environments && settings.discover_linked_peers_over_ssh
+        })
+    }
+
     pub fn save(&self, mut next: MonitorSettings) -> Result<MonitorSettings, String> {
         next.pill_opacity = next.pill_opacity.clamp(0.15, 0.95);
         next.label_font_size = next.label_font_size.clamp(9, 18);
@@ -56,4 +62,44 @@ impl SettingsManager {
 fn load_from_disk(path: &PathBuf) -> Option<MonitorSettings> {
     let raw = fs::read_to_string(path).ok()?;
     serde_json::from_str::<MonitorSettings>(&raw).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn peer_ssh_discovery_is_off_for_default_and_existing_settings() {
+        let defaults = MonitorSettings::default();
+        assert!(!defaults.discover_linked_peers_over_ssh);
+
+        let mut legacy = serde_json::to_value(&defaults).unwrap();
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("discoverLinkedPeersOverSsh");
+        let loaded: MonitorSettings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(loaded, defaults);
+    }
+
+    #[test]
+    fn peer_ssh_discovery_requires_both_settings_and_preserves_opt_in() {
+        let settings = SettingsManager {
+            path: PathBuf::new(),
+            state: RwLock::new(MonitorSettings::default()),
+        };
+        assert!(!settings.peer_ssh_discovery_enabled());
+
+        let opted_in = MonitorSettings {
+            discover_linked_peers_over_ssh: true,
+            ..settings.get()
+        };
+        let saved = serde_json::to_value(&opted_in).unwrap();
+        assert_eq!(saved["discoverLinkedPeersOverSsh"], true);
+        *settings.state.write().unwrap() = serde_json::from_value(saved).unwrap();
+        assert!(settings.peer_ssh_discovery_enabled());
+
+        settings.state.write().unwrap().include_linked_environments = false;
+        assert!(!settings.peer_ssh_discovery_enabled());
+    }
 }

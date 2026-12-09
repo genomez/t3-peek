@@ -23,6 +23,21 @@ pub struct RemoteVmCache {
     pub entries: HashMap<String, CachedRemoteResult>,
 }
 
+#[derive(Clone, Copy)]
+enum HostKeyChecking {
+    AcceptNew,
+    Strict,
+}
+
+impl HostKeyChecking {
+    fn ssh_option(self) -> &'static str {
+        match self {
+            Self::AcceptNew => "StrictHostKeyChecking=accept-new",
+            Self::Strict => "StrictHostKeyChecking=yes",
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CliLinkedEnvironment {
@@ -141,8 +156,12 @@ pub async fn discover_linked_environments() -> Vec<EnvironmentSummary> {
 
 /// Polls a single remote cloud VM (e.g. Oracle Cloud / OCI VM) over SSH in strictly read-only mode.
 pub async fn poll_remote_vm(vm: &RemoteVmConfig) -> CachedRemoteResult {
+    poll_vm(vm, HostKeyChecking::AcceptNew).await
+}
+
+async fn poll_vm(vm: &RemoteVmConfig, host_keys: HostKeyChecking) -> CachedRemoteResult {
     let now_str = Utc::now().to_rfc3339();
-    match execute_ssh_probe(vm).await {
+    match execute_ssh_probe(vm, host_keys).await {
         Ok(payload) => {
             let threads: Vec<ThreadSummary> = payload
                 .threads
@@ -216,7 +235,7 @@ pub async fn poll_remote_vm(vm: &RemoteVmConfig) -> CachedRemoteResult {
 
 pub async fn test_remote_vm(vm: &RemoteVmConfig) -> RemoteTestResult {
     let start = Instant::now();
-    match execute_ssh_probe(vm).await {
+    match execute_ssh_probe(vm, HostKeyChecking::AcceptNew).await {
         Ok(payload) => RemoteTestResult {
             ok: true,
             message: if payload.server_online {
@@ -247,7 +266,10 @@ pub async fn test_remote_vm(vm: &RemoteVmConfig) -> RemoteTestResult {
     }
 }
 
-async fn execute_ssh_probe(vm: &RemoteVmConfig) -> Result<RemoteProbePayload, String> {
+async fn execute_ssh_probe(
+    vm: &RemoteVmConfig,
+    host_keys: HostKeyChecking,
+) -> Result<RemoteProbePayload, String> {
     let target = vm.ssh_target.trim();
     if target.is_empty() {
         return Err("SSH target cannot be empty".to_string());
@@ -276,7 +298,7 @@ async fn execute_ssh_probe(vm: &RemoteVmConfig) -> Result<RemoteProbePayload, St
         "-o",
         "ConnectTimeout=4",
         "-o",
-        "StrictHostKeyChecking=accept-new",
+        host_keys.ssh_option(),
         "-p",
         &vm.ssh_port.to_string(),
     ]);
@@ -405,23 +427,35 @@ print(json.dumps({"serverOnline": server_online, "workingCount": working, "atten
 
 /// Scans ~/.ssh/config for non-wildcard host aliases and matches each unique host's
 /// remote `~/.t3/userdata/environment-id` against T3 Code's linked peer environment IDs.
-pub async fn discover_peer_ssh_bindings(peer_ids: &[String]) -> HashMap<String, String> {
+pub async fn discover_peer_ssh_bindings(
+    peer_ids: &[String],
+    enabled: &impl Fn() -> bool,
+) -> HashMap<String, String> {
+    discover_peer_ssh_bindings_with_config(peer_ids, enabled, || {
+        let path = dirs::home_dir()?.join(".ssh").join("config");
+        fs::read_to_string(path).ok()
+    })
+    .await
+}
+
+async fn discover_peer_ssh_bindings_with_config(
+    peer_ids: &[String],
+    enabled: &impl Fn() -> bool,
+    read_config: impl FnOnce() -> Option<String>,
+) -> HashMap<String, String> {
     let mut bindings = HashMap::new();
-    if peer_ids.is_empty() {
+    if !enabled() || peer_ids.is_empty() {
         return bindings;
     }
     let wanted: HashSet<&str> = peer_ids.iter().map(String::as_str).collect();
 
-    let Some(ssh_cfg_path) = dirs::home_dir().map(|h| h.join(".ssh").join("config")) else {
-        return bindings;
-    };
-    let Ok(raw) = fs::read_to_string(&ssh_cfg_path) else {
+    let Some(raw) = read_config() else {
         return bindings;
     };
 
     let aliases = parse_ssh_config_aliases(&raw);
     for alias in aliases.into_iter().take(8) {
-        if bindings.len() >= wanted.len() {
+        if !enabled() || bindings.len() >= wanted.len() {
             break;
         }
         if let Some(env_id) = probe_ssh_environment_id(&alias).await {
@@ -449,7 +483,7 @@ pub async fn poll_linked_peer_via_ssh(
         enabled: true,
         poll_interval_sec: 5,
     };
-    let mut res = poll_remote_vm(&cfg).await;
+    let mut res = poll_vm(&cfg, HostKeyChecking::Strict).await;
     res.env_summary.kind = "linked_peer".to_string();
     res
 }
@@ -465,7 +499,7 @@ async fn probe_ssh_environment_id(alias: &str) -> Option<String> {
         "-o",
         "ConnectTimeout=3",
         "-o",
-        "StrictHostKeyChecking=accept-new",
+        HostKeyChecking::Strict.ssh_option(),
         alias,
         "cat ~/.t3/userdata/environment-id 2>/dev/null",
     ]);
@@ -558,6 +592,29 @@ fn parse_ssh_config_aliases(raw: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn disabled_peer_ssh_discovery_skips_config_read() {
+        let peer_ids = ["linked-peer".to_string()];
+        let bindings = discover_peer_ssh_bindings_with_config(&peer_ids, &|| false, || {
+            panic!("SSH config must not be read")
+        })
+        .await;
+        assert!(bindings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn enabled_peer_ssh_discovery_reads_config_when_there_are_linked_peers() {
+        let peer_ids = ["linked-peer".to_string()];
+        let read_config = std::cell::Cell::new(false);
+        let bindings = discover_peer_ssh_bindings_with_config(&peer_ids, &|| true, || {
+            read_config.set(true);
+            None
+        })
+        .await;
+        assert!(read_config.get());
+        assert!(bindings.is_empty());
+    }
 
     #[test]
     fn deduplicates_ssh_config_aliases_by_hostname_and_prioritizes_base_t3_alias() {

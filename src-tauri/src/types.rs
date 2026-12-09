@@ -278,6 +278,8 @@ pub struct MonitorSettings {
     pub polling_interval_ms: u64,
     pub t3_data_dir_override: Option<String>,
     pub include_linked_environments: bool,
+    #[serde(default)]
+    pub discover_linked_peers_over_ssh: bool,
     pub remote_vms: Vec<RemoteVmConfig>,
     pub alert_on_complete: bool,
     pub alert_on_failure: bool,
@@ -322,6 +324,7 @@ impl Default for MonitorSettings {
             polling_interval_ms: 1000,
             t3_data_dir_override: None,
             include_linked_environments: true,
+            discover_linked_peers_over_ssh: false,
             remote_vms: Vec::new(),
             alert_on_complete: true,
             alert_on_failure: true,

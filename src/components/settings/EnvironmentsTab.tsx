@@ -265,6 +265,18 @@ export const EnvironmentsTab: React.FC = () => {
             />
           }
         />
+        <SettingRow
+          label="Discover peers over SSH"
+          hint="When enabled, T3 Peek attempts SSH logins to hosts in ~/.ssh/config to match linked peers. Each host must already have a trusted host key."
+          control={
+            <ToggleSwitch
+              checked={settings.discoverLinkedPeersOverSsh}
+              onCheckedChange={(v) => void updateSettings({ discoverLinkedPeersOverSsh: v })}
+              disabled={!settings.includeLinkedEnvironments}
+              ariaLabel="Discover peers over SSH"
+            />
+          }
+        />
 
         {linkedPeers.length > 0 ? (
           linkedPeers.map((env) => (

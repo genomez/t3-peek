@@ -151,6 +151,7 @@ pub(crate) fn ensure_shortcuts_registered(
 async fn telemetry_loop(app: tauri::AppHandle) {
     let mut alert_tracker = AlertTracker::default();
     let mut remote_cache = RemoteVmCache::default();
+    let mut peer_ssh_cache = RemoteVmCache::default();
     let mut last_linked_probe: Option<Instant> = None;
     let mut cached_linked_envs = Vec::new();
     let mut last_peer_ssh_discovery: Option<Instant> = None;
@@ -160,6 +161,11 @@ async fn telemetry_loop(app: tauri::AppHandle) {
     let mut last_limits_dir: Option<String> = None;
     let mut cached_provider_limits = Vec::new();
     let mut last_shortcut_retry = Instant::now();
+
+    let peer_ssh_discovery_enabled = || {
+        app.try_state::<SettingsManager>()
+            .is_some_and(|m| m.peer_ssh_discovery_enabled())
+    };
 
     loop {
         let settings = app
@@ -217,8 +223,12 @@ async fn telemetry_loop(app: tauri::AppHandle) {
                     snapshot.environments.push(peer.clone());
                 }
             }
+        } else {
+            snapshot.environments.retain(|e| e.kind == "local");
+        }
 
-            // Auto-discover ~/.ssh/config hosts matching linked T3 peers (e.g. t3-code-connector -> t3-oci)
+        if settings.include_linked_environments && peer_ssh_discovery_enabled() {
+            // Match hosts in ~/.ssh/config against linked T3 peers.
             let linked_peer_ids: Vec<String> = snapshot
                 .environments
                 .iter()
@@ -231,10 +241,12 @@ async fn telemetry_loop(app: tauri::AppHandle) {
                     .unwrap_or(true);
             if should_discover_ssh {
                 last_peer_ssh_discovery = Some(Instant::now());
-                let found = remote_vm::discover_peer_ssh_bindings(&linked_peer_ids).await;
-                for (pid, alias) in found {
-                    peer_ssh_bindings.insert(pid, alias);
-                }
+                let found = remote_vm::discover_peer_ssh_bindings(
+                    &linked_peer_ids,
+                    &peer_ssh_discovery_enabled,
+                )
+                .await;
+                peer_ssh_bindings.extend(found);
             }
 
             // Poll each auto-bound linked peer every 4s for live cloud threads & running counts
@@ -250,6 +262,9 @@ async fn telemetry_loop(app: tauri::AppHandle) {
                 .collect();
 
             for (peer_id, peer_label, ssh_alias) in bound_peers {
+                if !peer_ssh_discovery_enabled() {
+                    break;
+                }
                 // Skip if user already configured this exact SSH target manually in remote_vms
                 if settings
                     .remote_vms
@@ -258,19 +273,21 @@ async fn telemetry_loop(app: tauri::AppHandle) {
                 {
                     continue;
                 }
-                let cache_key = format!("peer:{peer_id}");
-                let stale = remote_cache
+                let stale = peer_ssh_cache
                     .entries
-                    .get(&cache_key)
+                    .get(&peer_id)
                     .map(|c| c.fetched_at.elapsed() >= Duration::from_secs(4))
                     .unwrap_or(true);
                 if stale {
                     let res =
                         remote_vm::poll_linked_peer_via_ssh(&peer_id, &peer_label, &ssh_alias)
                             .await;
-                    remote_cache.entries.insert(cache_key.clone(), res);
+                    if !peer_ssh_discovery_enabled() {
+                        break;
+                    }
+                    peer_ssh_cache.entries.insert(peer_id.clone(), res);
                 }
-                if let Some(entry) = remote_cache.entries.get(&cache_key) {
+                if let Some(entry) = peer_ssh_cache.entries.get(&peer_id) {
                     if let Some(env_mut) =
                         snapshot.environments.iter_mut().find(|e| e.id == peer_id)
                     {
@@ -292,7 +309,9 @@ async fn telemetry_loop(app: tauri::AppHandle) {
                 }
             }
         } else {
-            snapshot.environments.retain(|e| e.kind == "local");
+            last_peer_ssh_discovery = None;
+            peer_ssh_bindings.clear();
+            peer_ssh_cache.entries.clear();
         }
 
         // Poll enabled SSH remote VMs (e.g. OCI Oracle Cloud VM) at their own interval

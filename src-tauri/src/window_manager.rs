@@ -341,6 +341,16 @@ fn drag_anchor(
 struct OverlayDrag {
     pointer_origin: PhysicalPosition<f64>,
     window_origin: PhysicalPosition<i32>,
+    cursor_to_window_scale: f64,
+}
+
+impl OverlayDrag {
+    fn pointer_delta(&self, pointer: PhysicalPosition<f64>) -> (f64, f64) {
+        (
+            (pointer.x - self.pointer_origin.x) * self.cursor_to_window_scale,
+            (pointer.y - self.pointer_origin.y) * self.cursor_to_window_scale,
+        )
+    }
 }
 
 #[derive(Clone, Copy, serde::Deserialize)]
@@ -376,9 +386,22 @@ pub fn drag_floating_overlay(
         if state.dims.lock().map_err(|err| err.to_string())?.popover_open {
             return Ok(None);
         }
+        // On macOS Tao reports cursor positions at the primary display's scale.
+        #[cfg(target_os = "macos")]
+        let cursor_to_window_scale = app
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .zip(win.scale_factor().ok())
+            .map_or(1.0, |(primary, window_scale)| {
+                window_scale / primary.scale_factor()
+            });
+        #[cfg(not(target_os = "macos"))]
+        let cursor_to_window_scale = 1.0;
         *drag = Some(OverlayDrag {
             pointer_origin: win.cursor_position().map_err(|err| err.to_string())?,
             window_origin: win.outer_position().map_err(|err| err.to_string())?,
+            cursor_to_window_scale,
         });
         return Ok(None);
     }
@@ -390,8 +413,7 @@ pub fn drag_floating_overlay(
         .ok_or("No display is available for the HUD.")?;
     let size = win.outer_size().map_err(|err| err.to_string())?;
     let pointer = win.cursor_position().map_err(|err| err.to_string())?;
-    let dx = pointer.x - start.pointer_origin.x;
-    let dy = pointer.y - start.pointer_origin.y;
+    let (dx, dy) = start.pointer_delta(pointer);
     let scale = monitor.scale_factor();
     let moved = dx.abs().max(dy.abs()) >= 3.0 * scale;
     let desired = PhysicalPosition::new(
@@ -425,7 +447,28 @@ pub fn drag_floating_overlay(
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_window_axis, drag_anchor, PhysicalPosition, PhysicalSize, ScreenAnchor};
+    use super::{
+        clamp_window_axis, drag_anchor, OverlayDrag, PhysicalPosition, PhysicalSize, ScreenAnchor,
+    };
+
+    #[test]
+    fn pointer_delta_uses_the_window_scale() {
+        let mut drag = OverlayDrag {
+            pointer_origin: PhysicalPosition::new(600.0, -200.0),
+            window_origin: PhysicalPosition::new(300, -100),
+            cursor_to_window_scale: 0.5,
+        };
+        assert_eq!(
+            drag.pointer_delta(PhysicalPosition::new(720.0, -260.0)),
+            (60.0, -30.0)
+        );
+
+        drag.cursor_to_window_scale = 2.0;
+        assert_eq!(
+            drag.pointer_delta(PhysicalPosition::new(630.0, -215.0)),
+            (60.0, -30.0)
+        );
+    }
 
     #[test]
     fn custom_hud_position_stays_in_the_work_area() {

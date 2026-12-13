@@ -93,9 +93,11 @@ export function OverlayDragHandle({
     <div
       className={cn(
         "grid shrink-0 touch-none place-items-center opacity-0 transition-opacity duration-150 motion-reduce:transition-none",
-        horizontal ? "w-4" : "h-4",
+        horizontal ? "w-5" : "h-5",
+        !disabled && "peer/drag-grip",
         !disabled && (dragging ? "cursor-grabbing opacity-90" : "cursor-grab hover:opacity-90"),
       )}
+      data-dragging={dragging || undefined}
       title="Drag to move the HUD"
       aria-hidden="true"
       onPointerDown={start}

@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HudPill } from "./HudPill";
+import { OverlayDragHandle } from "./OverlayDragHandle";
 import { ActivitySparkline, LimitBar, LimitRing, ProgressBar, ProgressRing } from "./MicroGauges";
 import { ThreadPopover, type PopoverTab } from "./ThreadPopover";
 import {
@@ -13,6 +14,7 @@ import {
   type ThreadSummary,
 } from "@/lib/types";
 import { cn, formatElapsed } from "@/lib/utils";
+import { isTauriRuntime } from "@/lib/tauri";
 
 interface OverlayHudProps {
   snapshot: MonitorSnapshot;
@@ -67,8 +69,14 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
     const wrap = wrapRef.current;
     const inner = textRef.current;
     if (!wrap || !inner) return;
-    const diff = Math.ceil(inner.scrollWidth - wrap.clientWidth);
-    setOverflowPx(diff > 3 ? diff + 6 : 0);
+    const measureOverflow = () => {
+      const diff = Math.ceil(inner.scrollWidth - wrap.clientWidth);
+      setOverflowPx(diff > 3 ? diff + 6 : 0);
+    };
+    measureOverflow();
+    const observer = new ResizeObserver(measureOverflow);
+    observer.observe(wrap);
+    return () => observer.disconnect();
   }, [text, enabled, fontSize, fontFamily]);
 
   const shouldScroll = enabled && overflowPx > 0;
@@ -83,7 +91,7 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
         ref={textRef}
         className={cn(
           "font-medium leading-none py-[1px]",
-          shouldScroll ? "title-marquee-active" : "block truncate w-full",
+          shouldScroll ? "title-marquee-active" : "block min-w-0 truncate",
         )}
         style={
           {
@@ -412,6 +420,12 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         boxShadow: capsuleShadow,
       }}
     >
+      {!previewMode && !isTaskbar && isTauriRuntime() && (
+        <OverlayDragHandle
+          horizontal={isHorizontal}
+          disabled={popoverOpen || settings.clickThroughLocked}
+        />
+      )}
       {/* RUN — Working Threads with Meaningful Per-Thread Segmented Gauge */}
       {settings.showWorkingPill && (
         <HudPill
@@ -540,7 +554,11 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                 "flex items-center gap-1.5 overflow-hidden",
                 !isHorizontal && "flex-1 min-w-0",
               )}
-              style={{ width: isHorizontal ? tickerTextWidth : undefined }}
+              style={
+                isHorizontal
+                  ? { width: isTaskbar ? tickerTextWidth : "max-content", maxWidth: tickerTextWidth }
+                  : undefined
+              }
             >
               <div
                 key={currentThread.threadId}

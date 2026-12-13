@@ -114,9 +114,11 @@ export const useMonitorStore = create<MonitorStoreState>((set, get) => ({
   },
 
   updateSettings: async (patch) => {
+    const resetFloatingOffset = patch.anchor !== undefined || patch.monitorIndex !== undefined;
     const merged: MonitorSettings = { ...get().settings, ...patch };
+    if (resetFloatingOffset) merged.floatingOffset = null;
     set({ settings: merged });
-    const saved = await saveSettingsIpc(merged);
+    const saved = await saveSettingsIpc(merged, resetFloatingOffset);
     set({ settings: saved });
     if (
       patch.placementMode !== undefined ||

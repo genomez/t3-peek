@@ -103,6 +103,7 @@ pub fn run() {
             commands::get_monitors,
             commands::get_taskbar_metrics,
             commands::set_overlay_dimensions,
+            commands::drag_overlay,
             commands::toggle_overlay,
             commands::set_click_through_locked,
             commands::open_settings_window,

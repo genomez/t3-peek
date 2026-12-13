@@ -45,6 +45,7 @@ Click any part of the HUD to open the **Threads** drawer and jump straight to an
 ## Made to stay out of your way
 
 - **Windows taskbar dock:** Sits cleanly beside your system tray, auto-fits to available space, and shrinks when idle.
+- **Floating HUD:** Drag the grip to place it within the selected display. Choose a placement preset to reset the position. Short active-thread titles take less space in the horizontal HUD.
 - **Essential & Standard presets:** Pick a minimal bar (`RUN`, `NOW`, `VM`) or the full HUD, then toggle individual modules on or off.
 - **Dark & Light themes:** Adjustable opacity, ring or bar gauges, toggleable pill shadow, vertical or horizontal layout, and click-through lock.
 - **Clean typography:** Choose from bundled fonts with adjustable label and value sizes.

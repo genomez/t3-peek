@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HudPill } from "./HudPill";
+import { OverlayDragHandle } from "./OverlayDragHandle";
 import { ActivitySparkline, LimitBar, LimitRing, ProgressBar, ProgressRing } from "./MicroGauges";
 import { ThreadPopover, type PopoverTab } from "./ThreadPopover";
 import {
@@ -9,6 +10,7 @@ import {
   type MonitorSettings,
   type MonitorSnapshot,
   type ProviderLimitSummary,
+  type ScreenAnchor,
   type TaskbarMetrics,
   type ThreadSummary,
 } from "@/lib/types";
@@ -20,10 +22,12 @@ import {
   formatQuotaWindow,
   providerQuotaPercent,
 } from "@/lib/utils";
+import { isTauriRuntime } from "@/lib/tauri";
 
 interface OverlayHudProps {
   snapshot: MonitorSnapshot;
   settings: MonitorSettings;
+  anchor?: ScreenAnchor;
   taskbarMetrics?: TaskbarMetrics;
   platform?: string;
   recentAlert?: AlertEvent | null;
@@ -185,6 +189,7 @@ function getLimitRingColor(provider: ProviderLimitSummary, usedPercent: number):
 export const OverlayHud: React.FC<OverlayHudProps> = ({
   snapshot,
   settings,
+  anchor = settings.anchor,
   taskbarMetrics,
   platform = "windows",
   recentAlert,
@@ -274,15 +279,13 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const expandUpward =
     (isTaskbar && !isMacDocked) ||
     (!isTaskbar &&
-      (settings.anchor === "bottomLeft" ||
-        settings.anchor === "bottomCenter" ||
-        settings.anchor === "bottomRight"));
+      anchor.startsWith("bottom"));
   const alignRight =
     (isTaskbar && settings.taskbarSide === "leftOfTray") ||
-    (!isTaskbar && settings.anchor.endsWith("Right"));
+    (!isTaskbar && anchor.endsWith("Right"));
   const alignCenter =
     !isTaskbar &&
-    (settings.anchor === "topCenter" || settings.anchor === "bottomCenter");
+    (anchor === "topCenter" || anchor === "bottomCenter");
 
   const remoteEnvs = useMemo(
     () => snapshot.environments.filter((e) => e.kind !== "local"),
@@ -379,6 +382,14 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         : "0 4px 12px rgba(12, 17, 29, 0.12), 0 1px 3px rgba(12, 17, 29, 0.08)"
       : "none";
 
+  const showDragHandle = !previewMode && !isTaskbar && isTauriRuntime();
+  const capsuleAppearance = {
+    borderRadius: isHorizontal ? 9999 : 12,
+    backgroundColor: outerBg,
+    border: outerBorder,
+    boxShadow: capsuleShadow,
+  };
+
   const tickerTextWidth = ultraCompact ? 124 : compact ? 148 : 178;
   const currentIsWaiting =
     currentThread != null &&
@@ -400,7 +411,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     return Boolean(prov.rateLimitResetsAt) || (activeWin?.isExact && activeWin.usedPercent >= 100);
   });
 
-  const hudCapsule = (
+  const hudPills = (
     <div
       className={cn(
         "flex select-none",
@@ -411,14 +422,11 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       style={{
         gap: ultraCompact ? 3 : 4,
         padding: ultraCompact ? 2.5 : compact ? 3 : 4,
-        borderRadius: isHorizontal ? 9999 : 12,
-        backgroundColor: outerBg,
-        border: outerBorder,
+        ...(showDragHandle ? { border: "1px solid transparent" } : capsuleAppearance),
         backdropFilter:
           settings.backdropBlur && previewMode ? "blur(16px)" : undefined,
         color: textPrimary,
         fontFamily: pillFontFamily,
-        boxShadow: capsuleShadow,
       }}
     >
       {/* RUN — Working Threads with Meaningful Per-Thread Segmented Gauge */}
@@ -805,6 +813,33 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       )}
     </div>
   );
+
+  const hudCapsule = showDragHandle ? (
+    <div className={cn("relative isolate flex", !isHorizontal && "flex-col")}>
+      <OverlayDragHandle
+        horizontal={isHorizontal}
+        disabled={popoverOpen || settings.clickThroughLocked}
+      />
+      {hudPills}
+      {/* Crossfade the two outlines while keeping their shared backdrop at the same brightness. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 isolate peer-hover/drag-grip:[--drag-reveal:1] peer-data-[dragging=true]/drag-grip:[--drag-reveal:1]"
+      >
+        <div
+          className={cn(
+            "absolute inset-0 transition-opacity duration-150 motion-reduce:transition-none",
+            isHorizontal ? "left-5" : "top-5",
+          )}
+          style={{ ...capsuleAppearance, opacity: "calc(1 - var(--drag-reveal, 0))" }}
+        />
+        <div
+          className="absolute inset-0 mix-blend-plus-lighter transition-opacity duration-150 motion-reduce:transition-none"
+          style={{ ...capsuleAppearance, opacity: "var(--drag-reveal, 0)" }}
+        />
+      </div>
+    </div>
+  ) : hudPills;
 
   return (
     <div

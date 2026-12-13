@@ -1,9 +1,15 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { ProviderLimitWindow, ProviderQuotaMode } from "./types";
+import type { DisplayMonitorInfo, MonitorSettings, ProviderLimitWindow, ProviderQuotaMode } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
+}
+
+export function getFloatingOffset(settings: MonitorSettings, monitors: DisplayMonitorInfo[]) {
+  const display = monitors.find((monitor) => monitor.index === settings.monitorIndex) ?? monitors[0];
+  const offset = settings.floatingOffset;
+  return offset && offset.monitorName === display?.name ? offset : null;
 }
 
 export function formatElapsed(isoStart: string | null, nowMs = Date.now()): string {

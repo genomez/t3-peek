@@ -1,5 +1,6 @@
 use crate::types::{
-    DisplayMonitorInfo, MonitorSettings, PlacementMode, ScreenAnchor, TaskbarMetrics, TaskbarSide,
+    DisplayMonitorInfo, FloatingOffset, MonitorSettings, PlacementMode, ScreenAnchor, TaskbarMetrics,
+    TaskbarSide,
 };
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Position, Size, WebviewWindow};
@@ -22,13 +23,15 @@ impl Default for OverlayDimensions {
 }
 
 pub struct OverlayLayoutState {
-    pub dims: Mutex<OverlayDimensions>,
+    dims: Mutex<OverlayDimensions>,
+    drag: Mutex<Option<OverlayDrag>>,
 }
 
 impl Default for OverlayLayoutState {
     fn default() -> Self {
         Self {
             dims: Mutex::new(OverlayDimensions::default()),
+            drag: Mutex::new(None),
         }
     }
 }
@@ -50,6 +53,21 @@ fn sorted_monitors(app: &AppHandle) -> (Vec<tauri::Monitor>, Option<String>) {
     (monitors, primary_name)
 }
 
+fn display_name(monitor: &tauri::Monitor, index: usize) -> String {
+    monitor
+        .name()
+        .cloned()
+        .unwrap_or_else(|| format!("Display {}", index + 1))
+}
+
+fn selected_display(
+    monitors: &[tauri::Monitor],
+    index: usize,
+) -> Option<(usize, &tauri::Monitor)> {
+    let index = if index < monitors.len() { index } else { 0 };
+    monitors.get(index).map(|monitor| (index, monitor))
+}
+
 pub fn list_monitors(app: &AppHandle) -> Vec<DisplayMonitorInfo> {
     let (monitors, primary_name) = sorted_monitors(app);
 
@@ -57,10 +75,7 @@ pub fn list_monitors(app: &AppHandle) -> Vec<DisplayMonitorInfo> {
         .into_iter()
         .enumerate()
         .map(|(index, m)| {
-            let name = m
-                .name()
-                .cloned()
-                .unwrap_or_else(|| format!("Display {}", index + 1));
+            let name = display_name(&m, index);
             let is_primary = primary_name
                 .as_deref()
                 .map(|p| p == name)
@@ -149,7 +164,12 @@ pub fn apply_overlay_layout(app: &AppHandle, settings: &MonitorSettings) {
     };
     let dims = app
         .try_state::<OverlayLayoutState>()
-        .and_then(|s| s.dims.lock().ok().map(|g| *g))
+        .and_then(|state| {
+            if let Ok(mut drag) = state.drag.lock() {
+                *drag = None;
+            }
+            state.dims.lock().ok().map(|dims| *dims)
+        })
         .unwrap_or_default();
 
     apply_overlay_layout_with_dims(app, &win, settings, dims);
@@ -171,6 +191,9 @@ pub fn update_overlay_dimensions(
         if let Ok(mut guard) = state.dims.lock() {
             *guard = dims;
         }
+        if state.drag.lock().is_ok_and(|drag| drag.is_some()) {
+            return;
+        }
     }
     if let Some(win) = app.get_webview_window("overlay") {
         apply_overlay_layout_with_dims(app, &win, settings, dims);
@@ -184,11 +207,7 @@ fn apply_overlay_layout_with_dims(
     dims: OverlayDimensions,
 ) {
     let (monitors, _) = sorted_monitors(app);
-    let monitor = monitors
-        .get(settings.monitor_index)
-        .or_else(|| monitors.first());
-
-    let Some(monitor) = monitor else {
+    let Some((index, monitor)) = selected_display(&monitors, settings.monitor_index) else {
         return;
     };
 
@@ -204,62 +223,236 @@ fn apply_overlay_layout_with_dims(
     let m_h = monitor.size().height as i32;
     let w_i = phys_w as i32;
     let h_i = phys_h as i32;
-    let shadow_pad = if settings.placement_mode == PlacementMode::Floating && settings.pill_shadow {
-        (16.0 * scale).round() as i32
-    } else {
-        (4.0 * scale).round() as i32
-    };
-    let margin = ((14.0 * scale).round() as i32 - shadow_pad).max(0);
-
-    let (x, y) = match settings.placement_mode {
-        PlacementMode::Taskbar => compute_taskbar_position(
-            m_x,
-            m_y,
-            m_w,
-            m_h,
-            w_i,
-            h_i,
-            scale,
-            &settings.taskbar_side,
-            settings.taskbar_offset_x,
-            dims.popover_open,
-        ),
+    let position = match settings.placement_mode {
+        PlacementMode::Taskbar => {
+            let (x, y) = compute_taskbar_position(
+                m_x,
+                m_y,
+                m_w,
+                m_h,
+                w_i,
+                h_i,
+                scale,
+                &settings.taskbar_side,
+                settings.taskbar_offset_x,
+                dims.popover_open,
+            );
+            PhysicalPosition::new(x, y)
+        }
         PlacementMode::Floating => {
-            let x = match settings.anchor {
-                ScreenAnchor::TopLeft | ScreenAnchor::MiddleLeft | ScreenAnchor::BottomLeft => {
-                    m_x + margin
+            let size = PhysicalSize::new(phys_w, phys_h);
+            match &settings.floating_offset {
+                Some(offset) if offset.monitor_name == display_name(monitor, index) => {
+                    let anchor =
+                        floating_anchor_position(&offset.anchor, settings.pill_shadow, monitor, size);
+                    let moved = PhysicalPosition::new(
+                        anchor.x.saturating_add((offset.x * scale).round() as i32),
+                        anchor.y.saturating_add((offset.y * scale).round() as i32),
+                    );
+                    clamp_to_work_area(monitor, size, moved)
                 }
-                ScreenAnchor::TopCenter | ScreenAnchor::BottomCenter => m_x + (m_w - w_i) / 2,
-                ScreenAnchor::TopRight | ScreenAnchor::MiddleRight | ScreenAnchor::BottomRight => {
-                    m_x + m_w - w_i - margin
+                _ => {
+                    floating_anchor_position(&settings.anchor, settings.pill_shadow, monitor, size)
                 }
-            };
-            let y = match settings.anchor {
-                ScreenAnchor::TopLeft | ScreenAnchor::TopCenter | ScreenAnchor::TopRight => {
-                    let top_pad = if cfg!(target_os = "macos") {
-                        ((34.0 * scale).round() as i32 - shadow_pad).max(0)
-                    } else {
-                        margin
-                    };
-                    m_y + top_pad
-                }
-                ScreenAnchor::MiddleLeft | ScreenAnchor::MiddleRight => m_y + (m_h - h_i) / 2,
-                ScreenAnchor::BottomLeft
-                | ScreenAnchor::BottomCenter
-                | ScreenAnchor::BottomRight => {
-                    let bottom_pad = ((58.0 * scale).round() as i32 - shadow_pad).max(4);
-                    m_y + m_h - h_i - bottom_pad
-                }
-            };
-            (x, y)
+            }
         }
     };
 
-    let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+    let _ = win.set_position(Position::Physical(position));
 
     #[cfg(windows)]
     if settings.placement_mode == PlacementMode::Taskbar {
         reassert_win32_topmost(win);
+    }
+}
+
+fn floating_anchor_position(
+    anchor: &ScreenAnchor,
+    pill_shadow: bool,
+    monitor: &tauri::Monitor,
+    size: PhysicalSize<u32>,
+) -> PhysicalPosition<i32> {
+    let scale = monitor.scale_factor();
+    let shadow_pad = (if pill_shadow { 16.0 } else { 4.0 } * scale).round() as i32;
+    let margin = ((14.0 * scale).round() as i32 - shadow_pad).max(0);
+    let (x, y) = (monitor.position().x, monitor.position().y);
+    let room_x = monitor.size().width as i32 - size.width as i32;
+    let room_y = monitor.size().height as i32 - size.height as i32;
+    let x = x + match anchor {
+        ScreenAnchor::TopLeft | ScreenAnchor::MiddleLeft | ScreenAnchor::BottomLeft => margin,
+        ScreenAnchor::TopCenter | ScreenAnchor::BottomCenter => room_x / 2,
+        ScreenAnchor::TopRight | ScreenAnchor::MiddleRight | ScreenAnchor::BottomRight => {
+            room_x - margin
+        }
+    };
+    let y = y + match anchor {
+        ScreenAnchor::TopLeft | ScreenAnchor::TopCenter | ScreenAnchor::TopRight => {
+            if cfg!(target_os = "macos") {
+                ((34.0 * scale).round() as i32 - shadow_pad).max(0)
+            } else {
+                margin
+            }
+        }
+        ScreenAnchor::MiddleLeft | ScreenAnchor::MiddleRight => room_y / 2,
+        ScreenAnchor::BottomLeft | ScreenAnchor::BottomCenter | ScreenAnchor::BottomRight => {
+            room_y - ((58.0 * scale).round() as i32 - shadow_pad).max(4)
+        }
+    };
+    PhysicalPosition::new(x, y)
+}
+
+fn clamp_to_work_area(
+    monitor: &tauri::Monitor,
+    size: PhysicalSize<u32>,
+    position: PhysicalPosition<i32>,
+) -> PhysicalPosition<i32> {
+    let area = monitor.work_area();
+    PhysicalPosition::new(
+        clamp_window_axis(position.x, area.position.x, area.size.width, size.width),
+        clamp_window_axis(position.y, area.position.y, area.size.height, size.height),
+    )
+}
+
+fn clamp_window_axis(position: i32, origin: i32, available: u32, size: u32) -> i32 {
+    let end = origin.saturating_add(available.saturating_sub(size) as i32);
+    position.clamp(origin, end)
+}
+
+fn drag_anchor(
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    area_origin: PhysicalPosition<i32>,
+    area_size: PhysicalSize<u32>,
+) -> ScreenAnchor {
+    let x = f64::from(position.x) - f64::from(area_origin.x) + f64::from(size.width) / 2.0;
+    let y = f64::from(position.y) - f64::from(area_origin.y) + f64::from(size.height) / 2.0;
+    let bottom = y >= f64::from(area_size.height) / 2.0;
+    let third = f64::from(area_size.width) / 3.0;
+    match (bottom, x < third, x >= 2.0 * third) {
+        (false, true, _) => ScreenAnchor::TopLeft,
+        (false, _, true) => ScreenAnchor::TopRight,
+        (false, _, _) => ScreenAnchor::TopCenter,
+        (true, true, _) => ScreenAnchor::BottomLeft,
+        (true, _, true) => ScreenAnchor::BottomRight,
+        (true, _, _) => ScreenAnchor::BottomCenter,
+    }
+}
+
+struct OverlayDrag {
+    pointer_origin: PhysicalPosition<f64>,
+    window_origin: PhysicalPosition<i32>,
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DragAction {
+    Start,
+    Move,
+    Finish,
+    Cancel,
+}
+
+pub fn drag_floating_overlay(
+    app: &AppHandle,
+    win: &WebviewWindow,
+    settings: &MonitorSettings,
+    action: DragAction,
+) -> Result<Option<FloatingOffset>, String> {
+    let state = app.state::<OverlayLayoutState>();
+    let mut drag = state.drag.lock().map_err(|err| err.to_string())?;
+    if matches!(action, DragAction::Cancel)
+        || settings.click_through_locked
+        || !settings.overlay_visible
+        || settings.placement_mode != PlacementMode::Floating
+    {
+        let was_dragging = drag.take().is_some();
+        drop(drag);
+        if was_dragging {
+            apply_overlay_layout(app, settings);
+        }
+        return Ok(None);
+    }
+    if matches!(action, DragAction::Start) {
+        if state.dims.lock().map_err(|err| err.to_string())?.popover_open {
+            return Ok(None);
+        }
+        *drag = Some(OverlayDrag {
+            pointer_origin: win.cursor_position().map_err(|err| err.to_string())?,
+            window_origin: win.outer_position().map_err(|err| err.to_string())?,
+        });
+        return Ok(None);
+    }
+    let Some(start) = drag.as_ref() else {
+        return Ok(None);
+    };
+    let (monitors, _) = sorted_monitors(app);
+    let (index, monitor) = selected_display(&monitors, settings.monitor_index)
+        .ok_or("No display is available for the HUD.")?;
+    let size = win.outer_size().map_err(|err| err.to_string())?;
+    let pointer = win.cursor_position().map_err(|err| err.to_string())?;
+    let dx = pointer.x - start.pointer_origin.x;
+    let dy = pointer.y - start.pointer_origin.y;
+    let scale = monitor.scale_factor();
+    let moved = dx.abs().max(dy.abs()) >= 3.0 * scale;
+    let desired = PhysicalPosition::new(
+        start.window_origin.x.saturating_add(dx.round() as i32),
+        start.window_origin.y.saturating_add(dy.round() as i32),
+    );
+    let position = clamp_to_work_area(monitor, size, desired);
+    if matches!(action, DragAction::Move) {
+        let position = if moved { position } else { start.window_origin };
+        win.set_position(position).map_err(|err| err.to_string())?;
+        return Ok(None);
+    }
+
+    let moved = moved && position != clamp_to_work_area(monitor, size, start.window_origin);
+    *drag = None;
+    drop(drag);
+    if !moved {
+        apply_overlay_layout(app, settings);
+        return Ok(None);
+    }
+    let area = monitor.work_area();
+    let anchor = drag_anchor(position, size, area.position, area.size);
+    let origin = floating_anchor_position(&anchor, settings.pill_shadow, monitor, size);
+    Ok(Some(FloatingOffset {
+        monitor_name: display_name(monitor, index),
+        anchor,
+        x: (f64::from(position.x) - f64::from(origin.x)) / scale,
+        y: (f64::from(position.y) - f64::from(origin.y)) / scale,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clamp_window_axis, drag_anchor, PhysicalPosition, PhysicalSize, ScreenAnchor};
+
+    #[test]
+    fn custom_hud_position_stays_in_the_work_area() {
+        assert_eq!(clamp_window_axis(-1400, -1280, 1280, 200), -1280);
+        assert_eq!(clamp_window_axis(-700, -1280, 1280, 200), -700);
+        assert_eq!(clamp_window_axis(120, -1280, 1280, 200), -200);
+        assert_eq!(clamp_window_axis(500, 40, 100, 200), 40);
+    }
+
+    #[test]
+    fn custom_hud_uses_the_nearest_edge_when_resizing() {
+        let origin = PhysicalPosition::new(-1200, 40);
+        let area = PhysicalSize::new(1200, 900);
+        let hud = PhysicalSize::new(200, 40);
+
+        assert_eq!(
+            drag_anchor(PhysicalPosition::new(-1190, 50), hud, origin, area),
+            ScreenAnchor::TopLeft
+        );
+        assert_eq!(
+            drag_anchor(PhysicalPosition::new(-700, 50), hud, origin, area),
+            ScreenAnchor::TopCenter
+        );
+        assert_eq!(
+            drag_anchor(PhysicalPosition::new(-220, 850), hud, origin, area),
+            ScreenAnchor::BottomRight
+        );
     }
 }
 

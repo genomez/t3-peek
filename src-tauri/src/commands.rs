@@ -7,7 +7,7 @@ use crate::types::{
 };
 use crate::window_manager;
 use std::sync::RwLock;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -41,8 +41,18 @@ pub fn get_settings(mgr: State<'_, SettingsManager>) -> MonitorSettings {
 pub fn save_settings(
     app: AppHandle,
     mgr: State<'_, SettingsManager>,
-    settings: MonitorSettings,
+    mut settings: MonitorSettings,
+    reset_floating_offset: Option<bool>,
 ) -> Result<MonitorSettings, String> {
+    let current = mgr.get();
+    settings.floating_offset = if reset_floating_offset.unwrap_or(false)
+        || settings.anchor != current.anchor
+        || settings.monitor_index != current.monitor_index
+    {
+        None
+    } else {
+        current.floating_offset
+    };
     let saved = mgr.save(settings)?;
     if let Some(win) = app.get_webview_window("overlay") {
         window_manager::apply_overlay_window_flags(&win, &saved);
@@ -89,6 +99,36 @@ pub fn set_overlay_dimensions(
 ) {
     let settings = mgr.get();
     window_manager::update_overlay_dimensions(&app, &settings, width, height, popover_open);
+}
+
+#[tauri::command]
+pub fn drag_overlay(
+    app: AppHandle,
+    window: WebviewWindow,
+    mgr: State<'_, SettingsManager>,
+    action: window_manager::DragAction,
+) -> Result<(), String> {
+    if window.label() != "overlay" {
+        return Err("Only the HUD can initiate a HUD drag.".to_string());
+    }
+    let mut settings = mgr.get();
+    let Some(offset) = window_manager::drag_floating_overlay(&app, &window, &settings, action)?
+    else {
+        return Ok(());
+    };
+    settings.floating_offset = Some(offset);
+    let saved = mgr.save(settings);
+    match saved {
+        Ok(saved) => {
+            window_manager::apply_overlay_layout(&app, &saved);
+            let _ = app.emit("t3-settings-changed", &saved);
+            Ok(())
+        }
+        Err(error) => {
+            window_manager::apply_overlay_layout(&app, &mgr.get());
+            Err(error)
+        }
+    }
 }
 
 #[tauri::command]

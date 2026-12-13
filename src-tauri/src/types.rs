@@ -142,6 +142,15 @@ pub enum ScreenAnchor {
     BottomRight,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FloatingOffset {
+    pub monitor_name: String,
+    pub anchor: ScreenAnchor,
+    pub x: f64,
+    pub y: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum TaskbarSide {
@@ -253,6 +262,8 @@ pub struct MonitorSettings {
     pub placement_mode: PlacementMode,
     pub orientation: Orientation,
     pub anchor: ScreenAnchor,
+    #[serde(default)]
+    pub floating_offset: Option<FloatingOffset>,
     pub taskbar_side: TaskbarSide,
     pub taskbar_offset_x: i32,
     pub monitor_index: usize,
@@ -309,6 +320,7 @@ impl Default for MonitorSettings {
             placement_mode: PlacementMode::Floating,
             orientation: Orientation::Horizontal,
             anchor: ScreenAnchor::TopCenter,
+            floating_offset: None,
             taskbar_side: TaskbarSide::LeftOfTray,
             taskbar_offset_x: 12,
             monitor_index: 0,

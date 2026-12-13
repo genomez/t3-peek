@@ -140,6 +140,7 @@ export interface MonitorSettings {
   placementMode: PlacementMode;
   orientation: Orientation;
   anchor: ScreenAnchor;
+  floatingOffset: { monitorName: string; anchor: ScreenAnchor; x: number; y: number } | null;
   taskbarSide: TaskbarSide;
   taskbarOffsetX: number;
   monitorIndex: number;
@@ -212,6 +213,7 @@ export const DEFAULT_SETTINGS: MonitorSettings = {
   placementMode: "floating",
   orientation: "horizontal",
   anchor: "topCenter",
+  floatingOffset: null,
   taskbarSide: "leftOfTray",
   taskbarOffsetX: 12,
   monitorIndex: 0,

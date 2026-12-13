@@ -8,7 +8,7 @@ import {
   type ScreenAnchor,
   type TaskbarSide,
 } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, getFloatingOffset } from "@/lib/utils";
 import { useMonitorStore } from "@/stores/monitor-store";
 
 interface PositionPreset {
@@ -34,6 +34,7 @@ export const StyleTab: React.FC = () => {
   const updateSettings = useMonitorStore((s) => s.updateSettings);
 
   const isTaskbar = settings.placementMode === "taskbar";
+  const floatingOffset = getFloatingOffset(settings, monitors);
 
   return (
     <div className="space-y-7">
@@ -122,7 +123,7 @@ export const StyleTab: React.FC = () => {
             {/* Cleanmeter-inspired 3x2 visual screen position tiles */}
             <div className="grid grid-cols-3 gap-2.5">
               {POSITION_PRESETS.map((p) => {
-                const selected = settings.anchor === p.anchor;
+                const selected = !floatingOffset && settings.anchor === p.anchor;
                 return (
                   <button
                     key={p.anchor}
@@ -149,6 +150,9 @@ export const StyleTab: React.FC = () => {
                 );
               })}
             </div>
+            {floatingOffset && (
+              <p className="text-[12px] text-[#a1a1aa]">Custom position</p>
+            )}
 
             {/* Cleanmeter-inspired Horizontal vs Vertical orientation cards */}
             <div className="grid grid-cols-2 gap-2.5">

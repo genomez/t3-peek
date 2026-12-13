@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { GripHorizontal, GripVertical } from "lucide-react";
 import { dragOverlay } from "@/lib/tauri";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,7 @@ export function OverlayDragHandle({
   disabled: boolean;
 }) {
   const active = useRef<ActiveDrag | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     // Release a native drag if the webview reloaded before the old grip could cancel it.
@@ -53,6 +54,7 @@ export function OverlayDragHandle({
       needsMove: false,
       ending: false,
     };
+    setDragging(true);
   };
 
   const move = (event: PointerEvent<HTMLDivElement>) => {
@@ -77,6 +79,7 @@ export function OverlayDragHandle({
     const drag = active.current;
     if (!drag || drag.pointerId !== event.pointerId || drag.ending) return;
     drag.ending = true;
+    setDragging(false);
     void drag.pending
       .then((ready) => sendDrag(ready ? action : "cancel"))
       .then((saved) => {
@@ -89,9 +92,9 @@ export function OverlayDragHandle({
   return (
     <div
       className={cn(
-        "grid shrink-0 touch-none place-items-center opacity-45",
+        "grid shrink-0 touch-none place-items-center opacity-0 transition-opacity duration-150 motion-reduce:transition-none",
         horizontal ? "w-4" : "h-4",
-        disabled ? "opacity-25" : "cursor-grab hover:opacity-90 active:cursor-grabbing",
+        !disabled && (dragging ? "cursor-grabbing opacity-90" : "cursor-grab hover:opacity-90"),
       )}
       title="Drag to move the HUD"
       aria-hidden="true"

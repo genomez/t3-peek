@@ -1,4 +1,4 @@
-name: Build Windows installer
+name: Build isolated macOS HUD test app
 
 on:
   workflow_dispatch:
@@ -7,13 +7,16 @@ permissions:
   contents: read
 
 jobs:
-  windows:
-    name: Windows x64 NSIS installer
-    if: github.ref == 'refs/heads/local-build'
-    runs-on: windows-latest
-    timeout-minutes: 45
+  macos:
+    name: macOS arm64 HUD test bundle
+    if: github.ref == 'refs/heads/macos-hud-test-build'
+    runs-on: macos-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: c58dbc6e83e2d0762b4d05fd537a6d1f3230c410
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -23,15 +26,86 @@ jobs:
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-pc-windows-msvc
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
       - run: pnpm install --frozen-lockfile
-      - run: pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis
+      - name: Isolate the test build and produce its settings template
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = c58dbc6e83e2d0762b4d05fd537a6d1f3230c410
+          mkdir -p "$RUNNER_TEMP/peek-hud-artifact"
+          cat > "$RUNNER_TEMP/peek-hud-config.json" <<'JSON'
+          {
+            "productName": "T3 Peek HUD Test",
+            "identifier": "dev.saimx.t3-peek.hud-test-c58dbc6",
+            "app": {
+              "appDirectoriesOverride": "$DOCUMENT/T3/scratch/t3-peek-hud-test-c58dbc6/profile"
+            },
+            "bundle": {
+              "macOS": { "signingIdentity": "-" }
+            }
+          }
+          JSON
+          python3 - <<'PY'
+          from pathlib import Path
+          f = Path("src-tauri/src/provider_limits.rs")
+          source = f.read_text()
+          original = """pub fn read_provider_limits(data_dir: &Path) -> Vec<ProviderLimitSummary> {
+              let now = Utc::now();
+              read_provider_limits_at(data_dir, now)
+          }"""
+          stub = """pub fn read_provider_limits(_data_dir: &Path) -> Vec<ProviderLimitSummary> {
+              Vec::new()
+          }"""
+          if source.count(original) != 1:
+              raise SystemExit("Unexpected provider telemetry source")
+          f.write_text(source.replace(original, stub))
+          PY
+          test "$(git diff --name-only)" = src-tauri/src/provider_limits.rs
+          node --experimental-strip-types --input-type=module > "$RUNNER_TEMP/peek-hud-artifact/settings.template.json" <<'JS'
+          import { DEFAULT_SETTINGS } from "./src/lib/types.ts";
+          const settings = {
+            ...DEFAULT_SETTINGS,
+            includeLinkedEnvironments: false,
+            discoverLinkedPeersOverSsh: false,
+            remoteVms: [],
+            toggleOverlayShortcut: "",
+            toggleLockShortcut: "",
+            alertOnComplete: false,
+            alertOnFailure: false,
+            alertOnAttention: false,
+            enableSoundCues: false,
+            enableOsNotifications: false,
+            pillShadow: false,
+            showWorkingPill: true,
+            showTickerPill: true,
+            showSparklinePill: false,
+            showRemoteBadge: false,
+            showProviderLimits: false,
+          };
+          process.stdout.write(JSON.stringify(settings, null, 2));
+          JS
+      - name: Build and pack the local test app
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm tauri build --ci --target aarch64-apple-darwin --bundles app --config "$RUNNER_TEMP/peek-hud-config.json"
+          app="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/T3 Peek HUD Test.app"
+          test -x "$app/Contents/MacOS/t3-monitor"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = dev.saimx.t3-peek.hud-test-c58dbc6
+          test "$(lipo -archs "$app/Contents/MacOS/t3-monitor")" = arm64
+          codesign --verify --deep --strict "$app"
+          git rev-parse HEAD > "$RUNNER_TEMP/peek-hud-artifact/SOURCE_COMMIT"
+          cp "$RUNNER_TEMP/peek-hud-config.json" "$RUNNER_TEMP/peek-hud-artifact/build-config.json"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/peek-hud-artifact/T3-Peek-HUD-Test.zip"
+          cd "$RUNNER_TEMP/peek-hud-artifact"
+          shasum -a 256 T3-Peek-HUD-Test.zip settings.template.json build-config.json > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: t3-peek-windows-x64
-          path: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          name: t3-peek-macos-arm64-hud-test
+          path: ${{ runner.temp }}/peek-hud-artifact
           if-no-files-found: error
-          compression-level: 0
+          retention-days: 7

@@ -7,6 +7,7 @@ interface ActiveDrag {
   pointerId: number;
   pending: Promise<boolean>;
   moving: boolean;
+  needsMove: boolean;
   ending: boolean;
 }
 
@@ -29,11 +30,16 @@ export function OverlayDragHandle({
 }) {
   const active = useRef<ActiveDrag | null>(null);
 
-  useEffect(() => () => {
-    const drag = active.current;
-    if (drag && !drag.ending) {
-      void drag.pending.then(() => sendDrag("cancel"));
-    }
+  useEffect(() => {
+    // Release a native drag if the webview reloaded before the old grip could cancel it.
+    void sendDrag("cancel");
+    return () => {
+      const drag = active.current;
+      if (drag && !drag.ending) {
+        drag.ending = true;
+        void drag.pending.then(() => sendDrag("cancel"));
+      }
+    };
   }, []);
 
   const start = (event: PointerEvent<HTMLDivElement>) => {
@@ -44,17 +50,26 @@ export function OverlayDragHandle({
       pointerId: event.pointerId,
       pending: sendDrag("start"),
       moving: false,
+      needsMove: false,
       ending: false,
     };
   };
 
   const move = (event: PointerEvent<HTMLDivElement>) => {
     const drag = active.current;
-    if (!drag || drag.pointerId !== event.pointerId || drag.moving || drag.ending) return;
-    // Coalesce pointer events while the native window is catching up.
+    if (!drag || drag.pointerId !== event.pointerId || drag.ending) return;
+    drag.needsMove = true;
+    if (drag.moving) return;
     drag.moving = true;
     drag.pending = drag.pending
-      .then((ready) => ready && sendDrag("move"))
+      .then(async (ready) => {
+        // Read the latest cursor position again if it moved while a command was in flight.
+        while (ready && drag.needsMove && !drag.ending) {
+          drag.needsMove = false;
+          ready = await sendDrag("move");
+        }
+        return ready;
+      })
       .finally(() => { drag.moving = false; });
   };
 

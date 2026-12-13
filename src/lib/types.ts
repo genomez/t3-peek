@@ -137,7 +137,7 @@ export interface MonitorSettings {
   placementMode: PlacementMode;
   orientation: Orientation;
   anchor: ScreenAnchor;
-  floatingOffset: { monitorName: string | null; x: number; y: number } | null;
+  floatingOffset: { monitorName: string; anchor: ScreenAnchor; x: number; y: number } | null;
   taskbarSide: TaskbarSide;
   taskbarOffsetX: number;
   monitorIndex: number;

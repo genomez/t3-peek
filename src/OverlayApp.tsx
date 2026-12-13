@@ -1,11 +1,13 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { OverlayHud } from "@/components/overlay/OverlayHud";
 import { syncOverlayDimensions } from "@/lib/tauri";
+import { getFloatingOffset } from "@/lib/utils";
 import { useMonitorStore } from "@/stores/monitor-store";
 
 export const OverlayApp: React.FC = () => {
   const snapshot = useMonitorStore((s) => s.snapshot);
   const settings = useMonitorStore((s) => s.settings);
+  const monitors = useMonitorStore((s) => s.monitors);
   const taskbarMetrics = useMonitorStore((s) => s.taskbarMetrics);
   const platform = useMonitorStore((s) => s.platform);
   const recentAlert = useMonitorStore((s) => s.recentAlert);
@@ -16,14 +18,15 @@ export const OverlayApp: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
 
   const isTaskbar = settings.placementMode === "taskbar";
+  const anchor = getFloatingOffset(settings, monitors)?.anchor ?? settings.anchor;
   const hasFloatingShadow = !isTaskbar && settings.pillShadow;
   const padPx = hasFloatingShadow ? 16 : 3;
   const alignRight =
     (isTaskbar && settings.taskbarSide === "leftOfTray") ||
-    (!isTaskbar && settings.anchor.endsWith("Right"));
+    (!isTaskbar && anchor.endsWith("Right"));
   const alignCenter =
     !isTaskbar &&
-    (settings.anchor === "topCenter" || settings.anchor === "bottomCenter");
+    (anchor === "topCenter" || anchor === "bottomCenter");
 
   useEffect(() => {
     let cleanup: (() => void) | undefined;
@@ -76,7 +79,7 @@ export const OverlayApp: React.FC = () => {
     settings.placementMode,
     settings.taskbarSide,
     settings.orientation,
-    settings.anchor,
+    anchor,
     settings.hudPreset,
     settings.pillFont,
     settings.labelFontSize,
@@ -103,7 +106,7 @@ export const OverlayApp: React.FC = () => {
         padding: padPx,
         alignItems:
           (isTaskbar && platform !== "macos") ||
-          (!isTaskbar && settings.anchor.startsWith("bottom"))
+          (!isTaskbar && anchor.startsWith("bottom"))
             ? "flex-end"
             : "flex-start",
         justifyContent: alignRight
@@ -118,6 +121,7 @@ export const OverlayApp: React.FC = () => {
         <OverlayHud
           snapshot={snapshot}
           settings={settings}
+          anchor={anchor}
           taskbarMetrics={taskbarMetrics}
           platform={platform}
           recentAlert={recentAlert}

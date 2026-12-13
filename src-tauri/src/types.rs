@@ -143,7 +143,8 @@ pub enum ScreenAnchor {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FloatingOffset {
-    pub monitor_name: Option<String>,
+    pub monitor_name: String,
+    pub anchor: ScreenAnchor,
     pub x: f64,
     pub y: f64,
 }

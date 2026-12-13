@@ -10,6 +10,7 @@ import {
   type MonitorSettings,
   type MonitorSnapshot,
   type ProviderLimitSummary,
+  type ScreenAnchor,
   type TaskbarMetrics,
   type ThreadSummary,
 } from "@/lib/types";
@@ -19,6 +20,7 @@ import { isTauriRuntime } from "@/lib/tauri";
 interface OverlayHudProps {
   snapshot: MonitorSnapshot;
   settings: MonitorSettings;
+  anchor?: ScreenAnchor;
   taskbarMetrics?: TaskbarMetrics;
   platform?: string;
   recentAlert?: AlertEvent | null;
@@ -76,7 +78,11 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
     measureOverflow();
     const observer = new ResizeObserver(measureOverflow);
     observer.observe(wrap);
-    return () => observer.disconnect();
+    document.fonts.addEventListener("loadingdone", measureOverflow);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", measureOverflow);
+    };
   }, [text, enabled, fontSize, fontFamily]);
 
   const shouldScroll = enabled && overflowPx > 0;
@@ -186,6 +192,7 @@ function getLimitRingColor(provider: ProviderLimitSummary, usedPercent: number):
 export const OverlayHud: React.FC<OverlayHudProps> = ({
   snapshot,
   settings,
+  anchor = settings.anchor,
   taskbarMetrics,
   platform = "windows",
   recentAlert,
@@ -273,15 +280,13 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const expandUpward =
     (isTaskbar && !isMacDocked) ||
     (!isTaskbar &&
-      (settings.anchor === "bottomLeft" ||
-        settings.anchor === "bottomCenter" ||
-        settings.anchor === "bottomRight"));
+      anchor.startsWith("bottom"));
   const alignRight =
     (isTaskbar && settings.taskbarSide === "leftOfTray") ||
-    (!isTaskbar && settings.anchor.endsWith("Right"));
+    (!isTaskbar && anchor.endsWith("Right"));
   const alignCenter =
     !isTaskbar &&
-    (settings.anchor === "topCenter" || settings.anchor === "bottomCenter");
+    (anchor === "topCenter" || anchor === "bottomCenter");
 
   const remoteEnvs = useMemo(
     () => snapshot.environments.filter((e) => e.kind !== "local"),

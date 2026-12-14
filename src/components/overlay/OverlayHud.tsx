@@ -1044,6 +1044,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         !isHorizontal && "flex-col",
         overlayDrag.dragging && "cursor-grabbing",
       )}
+      style={{ color: textPrimary }}
     >
       <OverlayDragHandle
         horizontal={isHorizontal}

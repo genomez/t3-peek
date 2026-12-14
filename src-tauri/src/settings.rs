@@ -69,6 +69,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dock_quota_label_defaults_off_and_can_be_saved() {
+        let mut saved = serde_json::to_value(MonitorSettings::default()).unwrap();
+        assert_eq!(saved["showDockQuotaLabel"], false);
+        saved.as_object_mut().unwrap().remove("showDockQuotaLabel");
+        let legacy: MonitorSettings = serde_json::from_value(saved.clone()).unwrap();
+        assert!(!legacy.show_dock_quota_label);
+        saved["showDockQuotaLabel"] = serde_json::json!(true);
+        let enabled: MonitorSettings = serde_json::from_value(saved.clone()).unwrap();
+        assert!(enabled.show_dock_quota_label);
+        assert_eq!(serde_json::to_value(enabled).unwrap(), saved);
+    }
+
+    #[test]
     fn idle_dock_is_opt_in_and_survives_a_settings_round_trip() {
         let defaults = MonitorSettings::default();
         assert!(!defaults.taskbar_keep_visible_when_idle);

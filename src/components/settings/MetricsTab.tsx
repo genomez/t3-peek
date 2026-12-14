@@ -124,6 +124,19 @@ export const MetricsTab: React.FC = () => {
             </fieldset>
           }
         />
+        {settings.placementMode === "taskbar" && (
+          <SettingRow
+            label="Show quota label"
+            hint="Show USED or LEFT beside the provider gauges in the dock."
+            control={
+              <ToggleSwitch
+                checked={settings.showDockQuotaLabel}
+                onCheckedChange={(v) => void updateSettings({ showDockQuotaLabel: v })}
+                ariaLabel="Show quota label"
+              />
+            }
+          />
+        )}
         <SettingRow
           label="Active thread"
           hint="Cycles every 5s when multiple run"

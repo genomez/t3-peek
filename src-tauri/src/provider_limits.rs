@@ -6,8 +6,11 @@ use serde::Deserialize;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,12 +142,24 @@ fn default_enabled() -> bool {
     true
 }
 
+#[allow(dead_code)]
 pub fn read_provider_limits(data_dir: &Path) -> Vec<ProviderLimitSummary> {
-    let now = Utc::now();
-    read_provider_limits_at(data_dir, now)
+    read_provider_limits_with_conn(data_dir, None)
 }
 
-fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderLimitSummary> {
+pub fn read_provider_limits_with_conn(
+    data_dir: &Path,
+    shared_conn: Option<&Connection>,
+) -> Vec<ProviderLimitSummary> {
+    let now = Utc::now();
+    read_provider_limits_at(data_dir, now, shared_conn)
+}
+
+fn read_provider_limits_at(
+    data_dir: &Path,
+    now: DateTime<Utc>,
+    shared_conn: Option<&Connection>,
+) -> Vec<ProviderLimitSummary> {
     let mut providers: BTreeMap<String, ProviderMeta> = BTreeMap::new();
     let mut cached_limits: HashMap<String, CachedProviderLimits> = HashMap::new();
     let mut configured_order: HashMap<String, usize> = HashMap::new();
@@ -212,23 +227,36 @@ fn read_provider_limits_at(data_dir: &Path, now: DateTime<Utc>) -> Vec<ProviderL
     let mut last_ok_at: HashMap<String, DateTime<Utc>> = HashMap::new();
     let mut active_quota_resets: HashMap<String, ActiveQuotaReset> = HashMap::new();
 
-    let db_path = data_dir.join("statev2.sqlite");
-    if db_path.exists() {
-        if let Ok(conn) = Connection::open_with_flags(
-            &db_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        ) {
-            let _ = conn.busy_timeout(std::time::Duration::from_millis(250));
-            collect_sqlite_provider_usage(
-                &conn,
-                now,
-                &mut providers,
-                &cached_limits,
-                &mut runs_5h,
-                &mut runs_7d,
-                &mut last_ok_at,
-                &mut active_quota_resets,
-            );
+    if let Some(conn) = shared_conn {
+        collect_sqlite_provider_usage(
+            conn,
+            now,
+            &mut providers,
+            &cached_limits,
+            &mut runs_5h,
+            &mut runs_7d,
+            &mut last_ok_at,
+            &mut active_quota_resets,
+        );
+    } else {
+        let db_path = data_dir.join("statev2.sqlite");
+        if db_path.exists() {
+            if let Ok(conn) = Connection::open_with_flags(
+                &db_path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            ) {
+                let _ = conn.busy_timeout(std::time::Duration::from_millis(250));
+                collect_sqlite_provider_usage(
+                    &conn,
+                    now,
+                    &mut providers,
+                    &cached_limits,
+                    &mut runs_5h,
+                    &mut runs_7d,
+                    &mut last_ok_at,
+                    &mut active_quota_resets,
+                );
+            }
         }
     }
 
@@ -747,7 +775,7 @@ fn collect_sqlite_provider_usage(
     let cutoff_7d = (now - Duration::days(7)).to_rfc3339();
 
     if table_exists(conn, "orchestration_v2_projection_runs") {
-        if let Ok(mut stmt) = conn.prepare(
+        if let Ok(mut stmt) = conn.prepare_cached(
             "SELECT COALESCE(NULLIF(provider_instance_id, ''), provider) AS pid,
                     provider,
                     SUM(CASE WHEN requested_at >= ?1 THEN 1 ELSE 0 END) AS cnt_5h,
@@ -815,19 +843,21 @@ fn collect_sqlite_provider_usage(
     }
 
     // Detect active provider-level quota-reached / rate-limit terminal errors with reset countdowns.
-    // Strictly match provider/turn error items (never failed shell commands or tool executions
-    // whose stdout happens to mention "rate limit" or "quota reached").
+    // Filtering strictly on `ti.type = 'error' AND ti.status = 'failed'` allows SQLite to use
+    // T3 Code's partial index (`orchestration_v2_projection_turn_items_failed_error_idx`) instead
+    // of full-scanning the entire `turn_items` table, while also ignoring failed tool executions.
     if table_exists(conn, "orchestration_v2_projection_turn_items")
         && table_exists(conn, "orchestration_v2_projection_runs")
     {
-        if let Ok(mut stmt) = conn.prepare(
+        if let Ok(mut stmt) = conn.prepare_cached(
             "SELECT COALESCE(NULLIF(r.provider_instance_id, ''), r.provider) AS pid,
                     ti.updated_at,
                     ti.payload_json
              FROM orchestration_v2_projection_turn_items ti
              INNER JOIN orchestration_v2_projection_runs r ON r.run_id = ti.run_id
-             WHERE ti.updated_at >= ?1
-               AND (ti.type = 'error' OR ti.turn_item_id LIKE '%terminal-failure%')
+             WHERE ti.type = 'error'
+               AND ti.status = 'failed'
+               AND ti.updated_at >= ?1
                AND (lower(ti.payload_json) LIKE '%quota reached%' OR lower(ti.payload_json) LIKE '%rate limit%')
              ORDER BY ti.updated_at DESC
              LIMIT 40",
@@ -888,6 +918,16 @@ fn build_unprobed_windows(
     }]
 }
 
+#[derive(Clone)]
+struct CachedCodexLine {
+    path: PathBuf,
+    mtime: SystemTime,
+    len: u64,
+    line: Option<String>,
+}
+
+static CODEX_LINE_CACHE: OnceLock<Mutex<Option<CachedCodexLine>>> = OnceLock::new();
+
 fn read_latest_codex_rate_limits(now: DateTime<Utc>) -> Vec<ProviderLimitWindow> {
     let Some(codex_home) = std::env::var_os("CODEX_HOME")
         .filter(|path| !path.is_empty())
@@ -901,28 +941,109 @@ fn read_latest_codex_rate_limits(now: DateTime<Utc>) -> Vec<ProviderLimitWindow>
         return Vec::new();
     }
 
-    let mut jsonl_files: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    let mut jsonl_files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
     collect_recent_jsonl(&sessions_root, 0, &mut jsonl_files);
     jsonl_files.sort_by(|a, b| b.0.cmp(&a.0));
 
-    for (_, path) in jsonl_files.into_iter().take(6) {
-        let Ok(raw) = fs::read_to_string(&path) else {
-            continue;
-        };
-        for line in raw.lines().rev() {
-            if !line.contains("rate_limits") {
-                continue;
-            }
-            if let Some(windows) = parse_codex_rate_limit_line(line, now) {
-                return windows;
+    let cache_mutex = CODEX_LINE_CACHE.get_or_init(|| Mutex::new(None));
+
+    // Check if our previously matched newest file is still unchanged on disk
+    if let Some((newest_mtime, newest_len, newest_path)) = jsonl_files.first() {
+        if let Ok(guard) = cache_mutex.lock() {
+            if let Some(cached) = guard.as_ref() {
+                if cached.path == *newest_path
+                    && cached.mtime == *newest_mtime
+                    && cached.len == *newest_len
+                {
+                    if let Some(line) = cached.line.as_deref() {
+                        if let Some(windows) = parse_codex_rate_limit_line(line, now) {
+                            return windows;
+                        }
+                    }
+                    return Vec::new();
+                }
             }
         }
     }
 
-    Vec::new()
+    let newest_stamp = jsonl_files
+        .first()
+        .map(|(mtime, len, path)| (path.clone(), *mtime, *len));
+
+    let mut matched_line: Option<String> = None;
+    let mut matched_windows = Vec::new();
+    for (_, len, path) in jsonl_files.into_iter().take(6) {
+        if let Some((line, windows)) = find_latest_codex_rate_limit_in_file(&path, len, now) {
+            matched_line = Some(line);
+            matched_windows = windows;
+            break;
+        }
+    }
+
+    if let Some((path, mtime, len)) = newest_stamp {
+        if let Ok(mut guard) = cache_mutex.lock() {
+            *guard = Some(CachedCodexLine {
+                path,
+                mtime,
+                len,
+                line: matched_line,
+            });
+        }
+    }
+
+    matched_windows
 }
 
-fn collect_recent_jsonl(dir: &Path, depth: usize, out: &mut Vec<(std::time::SystemTime, PathBuf)>) {
+/// Scans a Codex JSONL file from the end in progressively larger tail chunks (256 KiB first)
+/// so multi-megabyte session logs don't need to be read into memory just to grab the latest
+/// `rate_limits` record near EOF.
+fn find_latest_codex_rate_limit_in_file(
+    path: &Path,
+    file_len: u64,
+    now: DateTime<Utc>,
+) -> Option<(String, Vec<ProviderLimitWindow>)> {
+    const INITIAL_TAIL_BYTES: u64 = 256 * 1024;
+
+    let mut file = File::open(path).ok()?;
+    let scan_buf = |buf: &[u8], skip_first_partial: bool| -> Option<(String, Vec<ProviderLimitWindow>)> {
+        let text = String::from_utf8_lossy(buf);
+        let mut lines = text.lines();
+        if skip_first_partial {
+            let _ = lines.next();
+        }
+        for line in lines.rev() {
+            if !line.contains("rate_limits") {
+                continue;
+            }
+            if let Some(windows) = parse_codex_rate_limit_line(line, now) {
+                return Some((line.to_string(), windows));
+            }
+        }
+        None
+    };
+
+    if file_len <= INITIAL_TAIL_BYTES {
+        let mut buf = Vec::with_capacity(file_len as usize);
+        file.read_to_end(&mut buf).ok()?;
+        return scan_buf(&buf, false);
+    }
+
+    // Fast path: inspect the last 256 KiB first
+    file.seek(SeekFrom::End(-(INITIAL_TAIL_BYTES as i64))).ok()?;
+    let mut tail = Vec::with_capacity(INITIAL_TAIL_BYTES as usize);
+    file.read_to_end(&mut tail).ok()?;
+    if let Some(found) = scan_buf(&tail, true) {
+        return Some(found);
+    }
+
+    // Fallback: inspect the remainder of the file if no rate_limits appeared in the tail
+    file.seek(SeekFrom::Start(0)).ok()?;
+    let mut full = Vec::with_capacity(file_len as usize);
+    file.read_to_end(&mut full).ok()?;
+    scan_buf(&full, false)
+}
+
+fn collect_recent_jsonl(dir: &Path, depth: usize, out: &mut Vec<(SystemTime, u64, PathBuf)>) {
     if depth > 4 {
         return;
     }
@@ -936,7 +1057,7 @@ fn collect_recent_jsonl(dir: &Path, depth: usize, out: &mut Vec<(std::time::Syst
         } else if p.extension().and_then(|e| e.to_str()) == Some("jsonl") {
             if let Ok(meta) = entry.metadata() {
                 if let Ok(mtime) = meta.modified() {
-                    out.push((mtime, p));
+                    out.push((mtime, meta.len(), p));
                 }
             }
         }
@@ -1455,7 +1576,7 @@ mod tests {
         .unwrap();
 
         let now = Utc.with_ymd_and_hms(2026, 12, 6, 9, 10, 0).unwrap();
-        let results = read_provider_limits_at(&userdata, now);
+        let results = read_provider_limits_at(&userdata, now, None);
         let _ = fs::remove_dir_all(&tmp);
 
         // Even though 375 has 80% weekly usage, order MUST stay stable: AG -> AG2 -> 375

@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 interface HudPillProps {
   label?: string;
   horizontal: boolean;
+  shrink?: boolean;
   compact?: boolean;
   ultraCompact?: boolean;
   dark: boolean;
@@ -21,6 +22,7 @@ interface HudPillProps {
 export const HudPill: React.FC<HudPillProps> = ({
   label,
   horizontal,
+  shrink = false,
   compact = false,
   ultraCompact = false,
   dark,
@@ -60,7 +62,8 @@ export const HudPill: React.FC<HudPillProps> = ({
       onMouseLeave={onMouseLeave}
       title={title}
       className={cn(
-        "flex items-center shrink-0 whitespace-nowrap select-none text-left border-0 outline-none",
+        "flex items-center whitespace-nowrap select-none text-left border-0 outline-none",
+        shrink ? "min-w-0" : "shrink-0",
         onClick && "cursor-pointer pressable",
         horizontal
           ? ultraCompact
@@ -92,7 +95,7 @@ export const HudPill: React.FC<HudPillProps> = ({
       <div
         className={cn(
           "flex items-center",
-          horizontal ? "shrink-0" : "flex-1 min-w-0 justify-end",
+          horizontal ? (shrink ? "min-w-0" : "shrink-0") : "flex-1 min-w-0 justify-end",
           ultraCompact ? "gap-1.5" : "gap-2",
         )}
       >

@@ -12,6 +12,8 @@ use commands::SnapshotStore;
 use notifications::AlertTracker;
 use remote_vm::RemoteVmCache;
 use settings::SettingsManager;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
@@ -148,17 +150,193 @@ pub(crate) fn ensure_shortcuts_registered(
     }
 }
 
+#[derive(Default)]
+struct RemoteTelemetryState {
+    linked_envs: Vec<types::EnvironmentSummary>,
+    peer_ssh_bindings: HashMap<String, String>,
+    remote_cache: RemoteVmCache,
+}
+
+async fn remote_telemetry_loop(
+    app: tauri::AppHandle,
+    shared: Arc<RwLock<RemoteTelemetryState>>,
+    local_peers: Arc<RwLock<Vec<(String, String)>>>,
+) {
+    let mut last_linked_probe: Option<Instant> = None;
+    let mut last_peer_ssh_discovery: Option<Instant> = None;
+
+    loop {
+        let settings = app
+            .try_state::<SettingsManager>()
+            .map(|m| m.get())
+            .unwrap_or_default();
+
+        // 1. Refresh linked T3 peer reachability via CLI every 20s (off the local poll loop)
+        if settings.include_linked_environments {
+            let should_refresh_cli = last_linked_probe
+                .map(|t| t.elapsed() >= Duration::from_secs(20))
+                .unwrap_or(true);
+            if should_refresh_cli {
+                last_linked_probe = Some(Instant::now());
+                let discovered = remote_vm::discover_linked_environments().await;
+                if !discovered.is_empty() {
+                    if let Ok(mut guard) = shared.write() {
+                        guard.linked_envs = discovered;
+                    }
+                }
+            }
+
+            // Collect union of linked peer IDs from local SQLite + CLI discovery
+            let mut all_peers: HashMap<String, String> = HashMap::new();
+            if let Ok(guard) = local_peers.read() {
+                for (id, label) in guard.iter() {
+                    all_peers.insert(id.clone(), label.clone());
+                }
+            }
+            if let Ok(guard) = shared.read() {
+                for env in &guard.linked_envs {
+                    all_peers
+                        .entry(env.id.clone())
+                        .or_insert_with(|| env.label.clone());
+                }
+            }
+
+            let peer_ids: Vec<String> = all_peers.keys().cloned().collect();
+            let should_discover_ssh = !peer_ids.is_empty()
+                && last_peer_ssh_discovery
+                    .map(|t| t.elapsed() >= Duration::from_secs(60))
+                    .unwrap_or(true);
+            if should_discover_ssh {
+                last_peer_ssh_discovery = Some(Instant::now());
+                let found = remote_vm::discover_peer_ssh_bindings(&peer_ids).await;
+                if !found.is_empty() {
+                    if let Ok(mut guard) = shared.write() {
+                        for (pid, alias) in found {
+                            guard.peer_ssh_bindings.insert(pid, alias);
+                        }
+                    }
+                }
+            }
+
+            // Gather stale bound peers + enabled SSH VMs and poll them all concurrently
+            let mut poll_tasks: tokio::task::JoinSet<(String, remote_vm::CachedRemoteResult)> =
+                tokio::task::JoinSet::new();
+
+            if let Ok(guard) = shared.read() {
+                for (peer_id, peer_label) in &all_peers {
+                    let Some(ssh_alias) = guard.peer_ssh_bindings.get(peer_id) else {
+                        continue;
+                    };
+                    if settings
+                        .remote_vms
+                        .iter()
+                        .any(|v| v.enabled && v.ssh_target.eq_ignore_ascii_case(ssh_alias))
+                    {
+                        continue;
+                    }
+                    let cache_key = format!("peer:{peer_id}");
+                    let stale = guard
+                        .remote_cache
+                        .entries
+                        .get(&cache_key)
+                        .map(|c| c.fetched_at.elapsed() >= Duration::from_secs(4))
+                        .unwrap_or(true);
+                    if stale {
+                        let pid = peer_id.clone();
+                        let plabel = peer_label.clone();
+                        let alias = ssh_alias.clone();
+                        poll_tasks.spawn(async move {
+                            let res =
+                                remote_vm::poll_linked_peer_via_ssh(&pid, &plabel, &alias).await;
+                            (cache_key, res)
+                        });
+                    }
+                }
+
+                for vm in settings.remote_vms.iter().filter(|v| v.enabled) {
+                    let poll_every = Duration::from_secs(vm.poll_interval_sec.clamp(3, 60));
+                    let stale = guard
+                        .remote_cache
+                        .entries
+                        .get(&vm.id)
+                        .map(|c| c.fetched_at.elapsed() >= poll_every)
+                        .unwrap_or(true);
+                    if stale {
+                        let vm_cfg = vm.clone();
+                        let key = vm.id.clone();
+                        poll_tasks.spawn(async move {
+                            let res = remote_vm::poll_remote_vm(&vm_cfg).await;
+                            (key, res)
+                        });
+                    }
+                }
+            }
+
+            while let Some(joined) = poll_tasks.join_next().await {
+                if let Ok((key, res)) = joined {
+                    if let Ok(mut guard) = shared.write() {
+                        guard.remote_cache.entries.insert(key, res);
+                    }
+                }
+            }
+        } else {
+            // Even when linked environments are disabled, still poll manually configured SSH VMs concurrently
+            let mut poll_tasks: tokio::task::JoinSet<(String, remote_vm::CachedRemoteResult)> =
+                tokio::task::JoinSet::new();
+
+            if let Ok(guard) = shared.read() {
+                for vm in settings.remote_vms.iter().filter(|v| v.enabled) {
+                    let poll_every = Duration::from_secs(vm.poll_interval_sec.clamp(3, 60));
+                    let stale = guard
+                        .remote_cache
+                        .entries
+                        .get(&vm.id)
+                        .map(|c| c.fetched_at.elapsed() >= poll_every)
+                        .unwrap_or(true);
+                    if stale {
+                        let vm_cfg = vm.clone();
+                        let key = vm.id.clone();
+                        poll_tasks.spawn(async move {
+                            let res = remote_vm::poll_remote_vm(&vm_cfg).await;
+                            (key, res)
+                        });
+                    }
+                }
+            }
+
+            while let Some(joined) = poll_tasks.join_next().await {
+                if let Ok((key, res)) = joined {
+                    if let Ok(mut guard) = shared.write() {
+                        guard.remote_cache.entries.insert(key, res);
+                    }
+                }
+            }
+        }
+
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
 async fn telemetry_loop(app: tauri::AppHandle) {
     let mut alert_tracker = AlertTracker::default();
-    let mut remote_cache = RemoteVmCache::default();
-    let mut last_linked_probe: Option<Instant> = None;
-    let mut cached_linked_envs = Vec::new();
-    let mut last_peer_ssh_discovery: Option<Instant> = None;
-    let mut peer_ssh_bindings: std::collections::HashMap<String, String> =
-        std::collections::HashMap::new();
+    let sqlite_reader = Arc::new(Mutex::new(t3_sqlite::LocalSqliteReader::default()));
+    let remote_state = Arc::new(RwLock::new(RemoteTelemetryState::default()));
+    let local_peers: Arc<RwLock<Vec<(String, String)>>> = Arc::new(RwLock::new(Vec::new()));
+
+    // Run slow CLI & SSH probes on an independent background task so local HUD updates never stall
+    {
+        let app_for_remote = app.clone();
+        let state_for_remote = Arc::clone(&remote_state);
+        let peers_for_remote = Arc::clone(&local_peers);
+        tauri::async_runtime::spawn(async move {
+            remote_telemetry_loop(app_for_remote, state_for_remote, peers_for_remote).await;
+        });
+    }
+
     let mut last_limits_probe: Option<Instant> = None;
     let mut last_limits_dir: Option<String> = None;
     let mut cached_provider_limits = Vec::new();
+    let mut last_emitted_snapshot: Option<types::MonitorSnapshot> = None;
     let mut last_shortcut_retry = Instant::now();
 
     loop {
@@ -168,122 +346,124 @@ async fn telemetry_loop(app: tauri::AppHandle) {
             .unwrap_or_default();
 
         let override_dir = settings.t3_data_dir_override.clone();
-        let mut snapshot = tokio::task::spawn_blocking(move || {
-            t3_sqlite::read_local_snapshot(override_dir.as_deref())
+        let limits_due = last_limits_probe
+            .map(|t| t.elapsed() >= Duration::from_secs(5))
+            .unwrap_or(true);
+        let prev_limits_dir = last_limits_dir.clone();
+        let reader_arc = Arc::clone(&sqlite_reader);
+
+        let (mut snapshot, refreshed_limits) = tokio::task::spawn_blocking(move || {
+            let mut guard = match reader_arc.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            let snap = guard.read_local_snapshot(override_dir.as_deref());
+            let dir_changed = prev_limits_dir.as_deref() != Some(snap.data_dir.as_str());
+            let limits = if limits_due || dir_changed {
+                let dir_for_limits = std::path::PathBuf::from(snap.data_dir.as_str());
+                let shared_conn = guard.connection_for_dir(&dir_for_limits);
+                Some(provider_limits::read_provider_limits_with_conn(
+                    &dir_for_limits,
+                    shared_conn,
+                ))
+            } else {
+                None
+            };
+            (snap, limits)
         })
         .await
-        .unwrap_or_default();
+        .unwrap_or_else(|_| (types::MonitorSnapshot::default(), None));
 
-        // Refresh configured T3 Code provider limits / rolling usage windows every 5s
-        // (or immediately when the resolved T3 data directory changes)
-        let dir_changed = last_limits_dir.as_deref() != Some(snapshot.data_dir.as_str());
-        let should_refresh_limits = dir_changed
-            || last_limits_probe
-                .map(|t| t.elapsed() >= Duration::from_secs(5))
-                .unwrap_or(true);
-        if should_refresh_limits {
+        if let Some(limits) = refreshed_limits {
             last_limits_probe = Some(Instant::now());
             last_limits_dir = Some(snapshot.data_dir.clone());
-            let dir_for_limits = std::path::PathBuf::from(snapshot.data_dir.clone());
-            cached_provider_limits = tokio::task::spawn_blocking(move || {
-                provider_limits::read_provider_limits(&dir_for_limits)
-            })
-            .await
-            .unwrap_or_default();
+            cached_provider_limits = limits;
         }
         snapshot.provider_limits = cached_provider_limits.clone();
 
-        // Periodically refresh linked T3 peer reachability (every 20s)
+        // Share local DB linked peers with the background remote task
         if settings.include_linked_environments {
-            let should_refresh = last_linked_probe
-                .map(|t| t.elapsed() >= Duration::from_secs(20))
-                .unwrap_or(true);
-            if should_refresh {
-                last_linked_probe = Some(Instant::now());
-                let discovered = remote_vm::discover_linked_environments().await;
-                if !discovered.is_empty() {
-                    cached_linked_envs = discovered;
-                }
-            }
-            for peer in &cached_linked_envs {
-                if let Some(existing) = snapshot.environments.iter_mut().find(|e| e.id == peer.id) {
-                    existing.status = peer.status.clone();
-                    existing.last_updated_at = peer.last_updated_at.clone();
-                    existing.last_error = peer.last_error.clone();
-                    if existing.url.is_none() {
-                        existing.url = peer.url.clone();
-                    }
-                } else {
-                    snapshot.environments.push(peer.clone());
-                }
-            }
-
-            // Auto-discover ~/.ssh/config hosts matching linked T3 peers (e.g. t3-code-connector -> t3-oci)
-            let linked_peer_ids: Vec<String> = snapshot
+            let db_peers: Vec<(String, String)> = snapshot
                 .environments
                 .iter()
                 .filter(|e| e.kind == "linked_peer")
-                .map(|e| e.id.clone())
+                .map(|e| (e.id.clone(), e.label.clone()))
                 .collect();
-            let should_discover_ssh = !linked_peer_ids.is_empty()
-                && last_peer_ssh_discovery
-                    .map(|t| t.elapsed() >= Duration::from_secs(60))
-                    .unwrap_or(true);
-            if should_discover_ssh {
-                last_peer_ssh_discovery = Some(Instant::now());
-                let found = remote_vm::discover_peer_ssh_bindings(&linked_peer_ids).await;
-                for (pid, alias) in found {
-                    peer_ssh_bindings.insert(pid, alias);
+            if let Ok(mut guard) = local_peers.write() {
+                if *guard != db_peers {
+                    *guard = db_peers;
                 }
             }
+        }
 
-            // Poll each auto-bound linked peer every 4s for live cloud threads & running counts
-            let bound_peers: Vec<(String, String, String)> = snapshot
-                .environments
-                .iter()
-                .filter(|e| e.kind == "linked_peer")
-                .filter_map(|e| {
-                    peer_ssh_bindings
-                        .get(&e.id)
-                        .map(|alias| (e.id.clone(), e.label.clone(), alias.clone()))
-                })
-                .collect();
-
-            for (peer_id, peer_label, ssh_alias) in bound_peers {
-                // Skip if user already configured this exact SSH target manually in remote_vms
-                if settings
-                    .remote_vms
-                    .iter()
-                    .any(|v| v.enabled && v.ssh_target.eq_ignore_ascii_case(&ssh_alias))
-                {
-                    continue;
-                }
-                let cache_key = format!("peer:{peer_id}");
-                let stale = remote_cache
-                    .entries
-                    .get(&cache_key)
-                    .map(|c| c.fetched_at.elapsed() >= Duration::from_secs(4))
-                    .unwrap_or(true);
-                if stale {
-                    let res =
-                        remote_vm::poll_linked_peer_via_ssh(&peer_id, &peer_label, &ssh_alias)
-                            .await;
-                    remote_cache.entries.insert(cache_key.clone(), res);
-                }
-                if let Some(entry) = remote_cache.entries.get(&cache_key) {
-                    if let Some(env_mut) =
-                        snapshot.environments.iter_mut().find(|e| e.id == peer_id)
+        // Merge latest cached remote telemetry (lock-free of network I/O)
+        if let Ok(remote) = remote_state.read() {
+            if settings.include_linked_environments {
+                for peer in &remote.linked_envs {
+                    if let Some(existing) =
+                        snapshot.environments.iter_mut().find(|e| e.id == peer.id)
                     {
-                        env_mut.working_count = entry.env_summary.working_count;
-                        env_mut.attention_count = entry.env_summary.attention_count;
-                        env_mut.ssh_host = Some(ssh_alias);
-                        if entry.env_summary.status == "online" {
-                            env_mut.status = "online".to_string();
+                        existing.status = peer.status.clone();
+                        existing.last_updated_at = peer.last_updated_at.clone();
+                        existing.last_error = peer.last_error.clone();
+                        if existing.url.is_none() {
+                            existing.url = peer.url.clone();
                         }
-                        if entry.env_summary.last_updated_at.is_some() {
-                            env_mut.last_updated_at = entry.env_summary.last_updated_at.clone();
-                        }
+                    } else {
+                        snapshot.environments.push(peer.clone());
                     }
+                }
+
+                let bound_peers: Vec<(String, String)> = snapshot
+                    .environments
+                    .iter()
+                    .filter(|e| e.kind == "linked_peer")
+                    .filter_map(|e| {
+                        remote
+                            .peer_ssh_bindings
+                            .get(&e.id)
+                            .map(|alias| (e.id.clone(), alias.clone()))
+                    })
+                    .collect();
+
+                for (peer_id, ssh_alias) in bound_peers {
+                    if settings
+                        .remote_vms
+                        .iter()
+                        .any(|v| v.enabled && v.ssh_target.eq_ignore_ascii_case(&ssh_alias))
+                    {
+                        continue;
+                    }
+                    let cache_key = format!("peer:{peer_id}");
+                    if let Some(entry) = remote.remote_cache.entries.get(&cache_key) {
+                        if let Some(env_mut) =
+                            snapshot.environments.iter_mut().find(|e| e.id == peer_id)
+                        {
+                            env_mut.working_count = entry.env_summary.working_count;
+                            env_mut.attention_count = entry.env_summary.attention_count;
+                            env_mut.ssh_host = Some(ssh_alias);
+                            if entry.env_summary.status == "online" {
+                                env_mut.status = "online".to_string();
+                            }
+                            if entry.env_summary.last_updated_at.is_some() {
+                                env_mut.last_updated_at =
+                                    entry.env_summary.last_updated_at.clone();
+                            }
+                        }
+                        snapshot.working_count += entry.env_summary.working_count;
+                        snapshot.attention_count += entry.env_summary.attention_count;
+                        snapshot.subagent_active_count += entry.subagent_active_count;
+                        snapshot.workflow_active_count += entry.workflow_active_count;
+                        snapshot.threads.extend(entry.threads.clone());
+                    }
+                }
+            } else {
+                snapshot.environments.retain(|e| e.kind == "local");
+            }
+
+            for vm in settings.remote_vms.iter().filter(|v| v.enabled) {
+                if let Some(entry) = remote.remote_cache.entries.get(&vm.id) {
+                    snapshot.environments.push(entry.env_summary.clone());
                     snapshot.working_count += entry.env_summary.working_count;
                     snapshot.attention_count += entry.env_summary.attention_count;
                     snapshot.subagent_active_count += entry.subagent_active_count;
@@ -291,30 +471,8 @@ async fn telemetry_loop(app: tauri::AppHandle) {
                     snapshot.threads.extend(entry.threads.clone());
                 }
             }
-        } else {
+        } else if !settings.include_linked_environments {
             snapshot.environments.retain(|e| e.kind == "local");
-        }
-
-        // Poll enabled SSH remote VMs (e.g. OCI Oracle Cloud VM) at their own interval
-        for vm in settings.remote_vms.iter().filter(|v| v.enabled) {
-            let poll_every = Duration::from_secs(vm.poll_interval_sec.clamp(3, 60));
-            let stale = remote_cache
-                .entries
-                .get(&vm.id)
-                .map(|c| c.fetched_at.elapsed() >= poll_every)
-                .unwrap_or(true);
-            if stale {
-                let res = remote_vm::poll_remote_vm(vm).await;
-                remote_cache.entries.insert(vm.id.clone(), res);
-            }
-            if let Some(entry) = remote_cache.entries.get(&vm.id) {
-                snapshot.environments.push(entry.env_summary.clone());
-                snapshot.working_count += entry.env_summary.working_count;
-                snapshot.attention_count += entry.env_summary.attention_count;
-                snapshot.subagent_active_count += entry.subagent_active_count;
-                snapshot.workflow_active_count += entry.workflow_active_count;
-                snapshot.threads.extend(entry.threads.clone());
-            }
         }
 
         // Re-sort combined local + remote threads so attention & working always bubble to the top
@@ -347,14 +505,20 @@ async fn telemetry_loop(app: tauri::AppHandle) {
             }
         }
 
-        // Store latest snapshot & broadcast to windows
-        if let Some(store) = app.try_state::<SnapshotStore>() {
-            if let Ok(mut guard) = store.latest.write() {
-                *guard = snapshot.clone();
+        // Only update SnapshotStore, broadcast IPC events, and refresh tray tooltip when content changed
+        let changed = last_emitted_snapshot
+            .as_ref()
+            .is_none_or(|prev| !prev.same_content(&snapshot));
+        if changed {
+            if let Some(store) = app.try_state::<SnapshotStore>() {
+                if let Ok(mut guard) = store.latest.write() {
+                    *guard = snapshot.clone();
+                }
             }
+            let _ = app.emit("t3-snapshot", &snapshot);
+            tray::update_tray_status(&app, &snapshot);
+            last_emitted_snapshot = Some(snapshot);
         }
-        let _ = app.emit("t3-snapshot", &snapshot);
-        tray::update_tray_status(&app, &snapshot);
 
         // Keep Windows Taskbar docked HUD cleanly layered above Shell_TrayWnd
         #[cfg(windows)]

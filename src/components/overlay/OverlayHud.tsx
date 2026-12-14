@@ -31,7 +31,7 @@ interface OverlayHudProps {
   popoverOpen: boolean;
   onPopoverOpenChange: (open: boolean) => void;
   onTogglePlacement?: () => void;
-  onLimitsExpandChange?: (expanded: boolean, extraWidthPx: number) => void;
+  onLimitsMorphStateChange?: (state: { active: boolean; headroomPx: number }) => void;
   previewMode?: boolean;
 }
 
@@ -271,7 +271,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   popoverOpen,
   onPopoverOpenChange,
   onTogglePlacement,
-  onLimitsExpandChange,
+  onLimitsMorphStateChange,
   previewMode = false,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -283,6 +283,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const limitsZoneRef = useRef<HTMLDivElement>(null);
   const limitsHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const limitExpandDeltasRef = useRef<Map<string, number>>(new Map());
+  const morphReportRef = useRef<() => void>(() => {});
   const limitsIntentRef = useRef({
     engaged: false,
     enteredAt: 0,
@@ -292,7 +293,9 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const effectiveGaugeStyle = settings.gaugeStyle === "bar" ? "bar" : "ring";
 
   const handleMeasureLimitDelta = useRef((providerId: string, deltaPx: number) => {
+    if (limitExpandDeltasRef.current.get(providerId) === deltaPx) return;
     limitExpandDeltasRef.current.set(providerId, deltaPx);
+    morphReportRef.current();
   }).current;
 
   useEffect(() => {
@@ -564,19 +567,23 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const visibleProviderIdsKey = visibleProviderLimits.map((p) => p.id).join(",");
 
   useLayoutEffect(() => {
-    if (!onLimitsExpandChange) return;
-    if (!showLimitsPill || !limitsRevealActive) {
-      onLimitsExpandChange(false, 0);
-      return;
-    }
-    let extraWidthPx = 0;
-    for (const id of visibleProviderIdsKey.split(",")) {
-      if (id) {
-        extraWidthPx += limitExpandDeltasRef.current.get(id) ?? 0;
+    const report = () => {
+      if (!onLimitsMorphStateChange) return;
+      if (!showLimitsPill) {
+        onLimitsMorphStateChange({ active: false, headroomPx: 0 });
+        return;
       }
-    }
-    onLimitsExpandChange(true, extraWidthPx);
-  }, [limitsRevealActive, showLimitsPill, visibleProviderIdsKey, onLimitsExpandChange]);
+      let headroomPx = 0;
+      for (const id of visibleProviderIdsKey.split(",")) {
+        if (id) {
+          headroomPx += limitExpandDeltasRef.current.get(id) ?? 0;
+        }
+      }
+      onLimitsMorphStateChange({ active: limitsRevealActive, headroomPx });
+    };
+    morphReportRef.current = report;
+    report();
+  }, [limitsRevealActive, showLimitsPill, visibleProviderIdsKey, onLimitsMorphStateChange]);
 
   const activeWindowIndex = (provider: ProviderLimitSummary) =>
     Math.max(0, provider.windows.findIndex((window) => window.id === limitWindowIds[provider.id]));

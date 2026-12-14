@@ -405,32 +405,60 @@ print(json.dumps({"serverOnline": server_online, "workingCount": working, "atten
 
 /// Scans ~/.ssh/config for non-wildcard host aliases and matches each unique host's
 /// remote `~/.t3/userdata/environment-id` against T3 Code's linked peer environment IDs.
+/// Probes candidate aliases concurrently so unreachable hosts never stall discovery serially.
 pub async fn discover_peer_ssh_bindings(peer_ids: &[String]) -> HashMap<String, String> {
-    let mut bindings = HashMap::new();
+    let mut bindings: HashMap<String, (usize, String)> = HashMap::new();
     if peer_ids.is_empty() {
-        return bindings;
+        return HashMap::new();
     }
-    let wanted: HashSet<&str> = peer_ids.iter().map(String::as_str).collect();
+    let wanted: HashSet<String> = peer_ids.iter().cloned().collect();
 
     let Some(ssh_cfg_path) = dirs::home_dir().map(|h| h.join(".ssh").join("config")) else {
-        return bindings;
+        return HashMap::new();
     };
     let Ok(raw) = fs::read_to_string(&ssh_cfg_path) else {
-        return bindings;
+        return HashMap::new();
     };
 
-    let aliases = parse_ssh_config_aliases(&raw);
-    for alias in aliases.into_iter().take(8) {
+    let aliases: Vec<String> = parse_ssh_config_aliases(&raw).into_iter().take(8).collect();
+    if aliases.is_empty() {
+        return HashMap::new();
+    }
+
+    let mut join_set = tokio::task::JoinSet::new();
+    for (priority_idx, alias) in aliases.into_iter().enumerate() {
+        join_set.spawn(async move {
+            let env_id = probe_ssh_environment_id(&alias).await;
+            (priority_idx, alias, env_id)
+        });
+    }
+
+    while let Some(joined) = join_set.join_next().await {
+        let Ok((priority_idx, alias, Some(env_id))) = joined else {
+            continue;
+        };
+        if !wanted.contains(&env_id) {
+            continue;
+        }
+        bindings
+            .entry(env_id)
+            .and_modify(|existing| {
+                if priority_idx < existing.0 {
+                    *existing = (priority_idx, alias.clone());
+                }
+            })
+            .or_insert((priority_idx, alias));
+
         if bindings.len() >= wanted.len() {
+            join_set.abort_all();
             break;
         }
-        if let Some(env_id) = probe_ssh_environment_id(&alias).await {
-            if wanted.contains(env_id.as_str()) {
-                bindings.insert(env_id, alias);
-            }
-        }
     }
+
     bindings
+        .into_iter()
+        .map(|(env_id, (_, alias))| (env_id, alias))
+        .collect()
 }
 
 /// Polls a linked T3 Code peer environment using its auto-discovered SSH host alias.

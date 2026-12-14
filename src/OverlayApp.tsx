@@ -15,17 +15,14 @@ export const OverlayApp: React.FC = () => {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const lastSentSizeRef = useRef<{ w: number; h: number; popoverOpen: boolean } | null>(null);
-  const reservedWidthRef = useRef(0);
-  const shrinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const morphHeadroomRef = useRef(0);
+  const morphBusyRef = useRef(false);
+  const morphCooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pushSizeRef = useRef<() => void>(() => {});
-  const padPxRef = useRef(3);
 
   const isTaskbar = settings.placementMode === "taskbar";
   const hasFloatingShadow = !isTaskbar && settings.pillShadow;
   const padPx = hasFloatingShadow ? 16 : 3;
-  useLayoutEffect(() => {
-    padPxRef.current = padPx;
-  }, [padPx]);
   const alignRight =
     (isTaskbar && settings.taskbarSide === "leftOfTray") ||
     (!isTaskbar && settings.anchor.endsWith("Right"));
@@ -63,40 +60,43 @@ export const OverlayApp: React.FC = () => {
 
   useEffect(() => {
     return () => {
-      if (shrinkTimerRef.current) {
-        clearTimeout(shrinkTimerRef.current);
+      if (morphCooldownTimerRef.current) {
+        clearTimeout(morphCooldownTimerRef.current);
       }
     };
   }, []);
 
-  const handleLimitsExpandChange = useCallback((expanded: boolean, extraWidthPx: number) => {
-    if (shrinkTimerRef.current) {
-      clearTimeout(shrinkTimerRef.current);
-      shrinkTimerRef.current = null;
-    }
+  const handleLimitsMorphStateChange = useCallback(
+    ({ active, headroomPx }: { active: boolean; headroomPx: number }) => {
+      const nextHeadroom = Math.ceil(Math.max(0, headroomPx));
+      const headroomChanged = morphHeadroomRef.current !== nextHeadroom;
+      morphHeadroomRef.current = nextHeadroom;
 
-    if (expanded) {
-      const el = containerRef.current;
-      if (el && extraWidthPx > 0) {
-        const rect = el.getBoundingClientRect();
-        const currentW = Math.ceil(Math.max(rect.width, el.scrollWidth) + padPxRef.current * 2);
-        reservedWidthRef.current = Math.max(
-          reservedWidthRef.current,
-          currentW + Math.ceil(extraWidthPx) + 4,
-        );
+      if (morphCooldownTimerRef.current) {
+        clearTimeout(morphCooldownTimerRef.current);
+        morphCooldownTimerRef.current = null;
+      }
+
+      if (active) {
+        morphBusyRef.current = true;
+        pushSizeRef.current();
+        return;
+      }
+
+      if (morphBusyRef.current) {
+        // Hold window bounds steady until the 170ms collapse completes so WebView2 never
+        // desyncs against a Win32 HWND resize/reposition on the final frame.
+        morphCooldownTimerRef.current = setTimeout(() => {
+          morphCooldownTimerRef.current = null;
+          morphBusyRef.current = false;
+          pushSizeRef.current();
+        }, 220);
+      } else if (headroomChanged) {
         pushSizeRef.current();
       }
-      return;
-    }
-
-    if (reservedWidthRef.current > 0) {
-      shrinkTimerRef.current = setTimeout(() => {
-        shrinkTimerRef.current = null;
-        reservedWidthRef.current = 0;
-        pushSizeRef.current();
-      }, 210);
-    }
-  }, []);
+    },
+    [],
+  );
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -106,9 +106,12 @@ export const OverlayApp: React.FC = () => {
     const pushSize = () => {
       const rect = el.getBoundingClientRect();
       const measuredW = Math.ceil(Math.max(rect.width, el.scrollWidth) + padPx * 2);
-      const w = Math.max(measuredW, reservedWidthRef.current);
       const h = Math.ceil(Math.max(rect.height, el.scrollHeight) + padPx * 2);
       const prev = lastSentSizeRef.current;
+      const w = morphBusyRef.current
+        ? Math.max(measuredW, prev?.w ?? measuredW)
+        : measuredW + (morphHeadroomRef.current > 0 ? morphHeadroomRef.current + 4 : 0);
+
       if (
         w > 40 &&
         h > 20 &&
@@ -178,7 +181,7 @@ export const OverlayApp: React.FC = () => {
           popoverOpen={popoverOpen}
           onPopoverOpenChange={setPopoverOpen}
           onTogglePlacement={handleTogglePlacement}
-          onLimitsExpandChange={handleLimitsExpandChange}
+          onLimitsMorphStateChange={handleLimitsMorphStateChange}
         />
       </div>
     </div>

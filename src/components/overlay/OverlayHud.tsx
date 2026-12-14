@@ -394,6 +394,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const providerLimits = snapshot.providerLimits ?? [];
   const quotaMode = settings.providerQuotaMode;
   const quotaLabel = quotaMode === "remaining" ? "LEFT" : "USED";
+  const showQuotaLabel = !isTaskbar || settings.showDockQuotaLabel;
   const showLimitsPill =
     settings.showProviderLimits &&
     providerLimits.length > 0 &&
@@ -876,7 +877,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           className={cn("flex shrink-0", !isHorizontal && "w-full")}
         >
         <HudPill
-          label={quotaLabel}
+          label={showQuotaLabel ? quotaLabel : undefined}
           horizontal={isHorizontal}
           compact={compact}
           ultraCompact={ultraCompact}
@@ -894,6 +895,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               isHorizontal ? "flex-nowrap" : "flex-wrap justify-end",
             )}
           >
+            {!showQuotaLabel && <span className="sr-only">{quotaLabel}</span>}
             {visibleProviderLimits.map((prov) => {
               const winCount = prov.windows.length;
               const activeIdx = activeWindowIndex(prov);

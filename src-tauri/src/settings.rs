@@ -69,6 +69,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn idle_dock_is_opt_in_and_survives_a_settings_round_trip() {
+        let defaults = MonitorSettings::default();
+        assert!(!defaults.taskbar_keep_visible_when_idle);
+        let mut saved = serde_json::to_value(&defaults).unwrap();
+        saved.as_object_mut().unwrap().remove("taskbarKeepVisibleWhenIdle");
+        let legacy: MonitorSettings = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(legacy, defaults);
+
+        saved["taskbarKeepVisibleWhenIdle"] = serde_json::json!(true);
+        let enabled: MonitorSettings = serde_json::from_value(saved.clone()).unwrap();
+        assert!(enabled.taskbar_keep_visible_when_idle);
+        assert_eq!(serde_json::to_value(enabled).unwrap(), saved);
+    }
+
+    #[test]
     fn peer_ssh_discovery_is_off_for_default_and_existing_settings() {
         let defaults = MonitorSettings::default();
         assert!(!defaults.discover_linked_peers_over_ssh);

@@ -73,7 +73,9 @@ export const StyleTab: React.FC = () => {
 
             <SettingRow
               label="Keep visible when idle"
-              hint="Keep available metrics or a small Peek button in the dock when no threads are active."
+              hint={settings.taskbarAutoFit
+                ? "Keep available metrics or a small Peek button in the dock when no threads are active."
+                : "Show a Peek button when idle if no other module is visible."}
               control={
                 <ToggleSwitch
                   checked={settings.taskbarKeepVisibleWhenIdle}

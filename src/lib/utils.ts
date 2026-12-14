@@ -100,3 +100,20 @@ export function formatQuotaWindow(
     reset && `Resets in ${reset}`,
   ].filter(Boolean).join("\n");
 }
+
+/**
+ * Computes how long (in ms) provider quota percentages should remain visible after the cursor
+ * withdraws from (or near) the limits pill, scaling between ~1.0s and ~2.4s based on user intent.
+ */
+export function computeLimitsRevealLingerMs(
+  dwellMs: number,
+  options?: { clicked?: boolean; directHover?: boolean },
+): number {
+  if (options?.clicked) return 2400;
+  const clampedDwell = Math.max(0, dwellMs);
+  if (clampedDwell < 150) {
+    return options?.directHover ? 1200 : 1000;
+  }
+  const progress = Math.min(1, (clampedDwell - 150) / 550);
+  return Math.round(1200 + progress * 1200);
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   compactModelName,
+  computeLimitsRevealLingerMs,
   formatElapsed,
   formatQuotaPercent,
   formatRelativeTime,
@@ -76,5 +77,20 @@ describe("providerQuotaPercent", () => {
     expect(formatQuotaPercent(providerQuotaPercent(window, "usage"))).toBe(">99.9%");
     expect(formatQuotaPercent(providerQuotaPercent(window, "remaining"))).toBe("<0.1%");
     expect(formatQuotaPercent(null)).toBe("—");
+  });
+});
+
+describe("computeLimitsRevealLingerMs", () => {
+  it("gives a brief 1.0–1.2s linger on a quick brush or glance", () => {
+    expect(computeLimitsRevealLingerMs(60, { directHover: false })).toBe(1000);
+    expect(computeLimitsRevealLingerMs(60, { directHover: true })).toBe(1200);
+  });
+
+  it("scales smoothly up to 2.4s as dwell time increases or when clicked", () => {
+    const mid = computeLimitsRevealLingerMs(425, { directHover: true });
+    expect(mid).toBeGreaterThan(1500);
+    expect(mid).toBeLessThan(2100);
+    expect(computeLimitsRevealLingerMs(900, { directHover: true })).toBe(2400);
+    expect(computeLimitsRevealLingerMs(20, { clicked: true })).toBe(2400);
   });
 });

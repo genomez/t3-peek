@@ -23,12 +23,14 @@ impl Default for OverlayDimensions {
 
 pub struct OverlayLayoutState {
     pub dims: Mutex<OverlayDimensions>,
+    pub last_bounds: Mutex<Option<(i32, i32, u32, u32)>>,
 }
 
 impl Default for OverlayLayoutState {
     fn default() -> Self {
         Self {
             dims: Mutex::new(OverlayDimensions::default()),
+            last_bounds: Mutex::new(None),
         }
     }
 }
@@ -196,8 +198,6 @@ fn apply_overlay_layout_with_dims(
     let phys_w = (dims.width * scale).round() as u32;
     let phys_h = (dims.height * scale).round() as u32;
 
-    let _ = win.set_size(Size::Physical(PhysicalSize::new(phys_w, phys_h)));
-
     let m_x = monitor.position().x;
     let m_y = monitor.position().y;
     let m_w = monitor.size().width as i32;
@@ -255,11 +255,41 @@ fn apply_overlay_layout_with_dims(
         }
     };
 
-    let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+    let next_bounds = (x, y, phys_w, phys_h);
+    let bounds_changed = app
+        .try_state::<OverlayLayoutState>()
+        .and_then(|s| {
+            s.last_bounds.lock().ok().map(|mut prev| {
+                if *prev == Some(next_bounds) {
+                    false
+                } else {
+                    *prev = Some(next_bounds);
+                    true
+                }
+            })
+        })
+        .unwrap_or(true);
+
+    if !bounds_changed {
+        return;
+    }
 
     #[cfg(windows)]
-    if settings.placement_mode == PlacementMode::Taskbar {
-        reassert_win32_topmost(win);
+    {
+        apply_win32_bounds_atomic(
+            win,
+            x,
+            y,
+            phys_w as i32,
+            phys_h as i32,
+            settings.placement_mode == PlacementMode::Taskbar,
+        );
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = win.set_size(Size::Physical(PhysicalSize::new(phys_w, phys_h)));
+        let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
     }
 }
 
@@ -488,6 +518,37 @@ fn configure_win32_overlay_styles(win: &WebviewWindow, no_activate: bool) {
             );
         }
     }
+}
+
+#[cfg(windows)]
+fn apply_win32_bounds_atomic(
+    win: &WebviewWindow,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    reassert_topmost: bool,
+) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOZORDER,
+    };
+
+    if let Ok(raw_hwnd) = win.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        let (insert_after, flags) = if reassert_topmost {
+            (HWND_TOPMOST, SWP_NOACTIVATE)
+        } else {
+            (HWND::default(), SWP_NOACTIVATE | SWP_NOZORDER)
+        };
+        unsafe {
+            let _ = SetWindowPos(hwnd, insert_after, x, y, width, height, flags);
+        }
+        return;
+    }
+
+    let _ = win.set_size(Size::Physical(PhysicalSize::new(width.max(1) as u32, height.max(1) as u32)));
+    let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
 }
 
 #[cfg(windows)]

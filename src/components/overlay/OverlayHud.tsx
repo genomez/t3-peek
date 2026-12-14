@@ -55,6 +55,8 @@ function getThreadDisplayLabel(thread: ThreadSummary): string {
 }
 
 interface ScrollingTitleProps {
+  onAdvance?: () => void;
+  reserveTitles?: string[];
   text: string;
   enabled: boolean;
   fontSize: number;
@@ -64,6 +66,8 @@ interface ScrollingTitleProps {
 
 const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
   text,
+  onAdvance,
+  reserveTitles,
   enabled,
   fontSize,
   color,
@@ -82,7 +86,7 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
     const inner = textRef.current;
     if (!wrap || !inner) return;
     const measureOverflow = () => {
-      const diff = Math.ceil(inner.scrollWidth - wrap.clientWidth);
+      const diff = Math.ceil((textRef.current?.scrollWidth ?? 0) - wrap.clientWidth);
       setOverflowPx(diff > 3 ? diff + 6 : 0);
     };
     measureOverflow();
@@ -96,17 +100,22 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
   }, [text, enabled, fontSize, fontFamily]);
 
   const shouldScroll = enabled && overflowPx > 0;
-  const durationSec = Math.max(4.5, Math.min(14, overflowPx / 26 + 3));
+  const durationSec = onAdvance
+    ? Math.max(5, overflowPx / 26 + 2)
+    : Math.max(4.5, Math.min(14, overflowPx / 26 + 3));
 
   return (
     <div
       ref={wrapRef}
-      className="title-marquee-wrap min-w-0 flex-1 overflow-hidden flex items-center"
+      className="title-marquee-wrap min-w-0 flex-1 overflow-hidden grid grid-cols-[minmax(0,1fr)] items-center"
     >
       <span
         ref={textRef}
+        key={onAdvance ? overflowPx : undefined}
+        onAnimationEnd={onAdvance}
         className={cn(
-          "font-medium leading-none py-[1px]",
+          "col-start-1 row-start-1 font-medium leading-none py-[1px]",
+          onAdvance && "title-cycle",
           shouldScroll ? "title-marquee-active" : "block min-w-0 truncate",
         )}
         style={
@@ -121,6 +130,13 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
       >
         {text}
       </span>
+      {reserveTitles?.map((title, i) => (
+        <span key={`size-${i}`} aria-hidden
+          className="col-start-1 row-start-1 invisible h-0 w-max font-medium"
+          style={{ fontSize, fontFamily }}>
+          {title}
+        </span>
+      ))}
     </div>
   );
 };
@@ -296,7 +312,6 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [tickerIndex, setTickerIndex] = useState(0);
-  const [tickerPaused, setTickerPaused] = useState(false);
   const [limitWindowIds, setLimitWindowIds] = useState<Record<string, string>>({});
   const [limitsRevealActive, setLimitsRevealActive] = useState(false);
   const [popoverTab, setPopoverTab] = useState<PopoverTab | "more">("all");
@@ -345,15 +360,6 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, [hasRunning]);
-
-  const cycleMs = settings.scrollThreadTitle ? 7000 : 5000;
-  useEffect(() => {
-    if (activeThreads.length <= 1 || tickerPaused) return;
-    const id = setInterval(() => {
-      setTickerIndex((prev) => (prev + 1) % activeThreads.length);
-    }, cycleMs);
-    return () => clearInterval(id);
-  }, [activeThreads.length, tickerPaused, cycleMs]);
 
   const safeTickerIdx =
     activeThreads.length > 0 ? tickerIndex % activeThreads.length : 0;
@@ -587,6 +593,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const currentIsWaiting =
     currentThread != null &&
     (currentThread.pendingRequestCount > 0 || currentThread.status === "waiting");
+  const rotating = activeThreads.length > 1;
+  const stable = rotating && settings.stableTickerWidth;
   const currentTitle = currentThread ? getThreadDisplayLabel(currentThread) : "";
 
   // Only tint the VM pill amber when a remote VM actively needs user input;
@@ -770,6 +778,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           key="now"
           shrink={autoFit}
           label={currentIsWaiting ? "INPUT" : "NOW"}
+          reserveLabel={stable && isHorizontal && waitingThreadCount > 0 ? "INPUT" : undefined}
           horizontal={isHorizontal}
           compact={compact}
           ultraCompact={ultraCompact}
@@ -779,8 +788,6 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           fontFamily={pillFontFamily}
           highlight={currentIsWaiting ? "amber" : "none"}
           onClick={handlePillClick}
-          onMouseEnter={() => setTickerPaused(true)}
-          onMouseLeave={() => setTickerPaused(false)}
           title={
             currentThread
               ? `${currentThread.projectTitle} — ${currentThread.title}${
@@ -804,7 +811,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               }
             >
               <div
-                key={currentThread.threadId}
+                key={JSON.stringify([currentThread.threadId, currentTitle])}
                 className="ticker-swap flex items-center gap-1.5 min-w-0 flex-1"
               >
                 <span
@@ -813,23 +820,15 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                     backgroundColor: currentIsWaiting ? waitingAmber : runningGreen,
                   }}
                 />
-                {isHorizontal ? (
-                  <ScrollingTitle
-                    text={currentTitle}
-                    enabled={settings.scrollThreadTitle}
-                    fontSize={Math.max(10, valueSize - 1)}
-                    color={textPrimary}
-                    fontFamily={pillFontFamily}
-                  />
-                ) : (
-                  <ScrollingTitle
-                    text={currentTitle}
-                    enabled={settings.scrollThreadTitle}
-                    fontSize={Math.max(10.5, valueSize - 0.5)}
-                    color={textPrimary}
-                    fontFamily={pillFontFamily}
-                  />
-                )}
+                <ScrollingTitle
+                  text={currentTitle}
+                  reserveTitles={stable && isHorizontal ? activeThreads.map(getThreadDisplayLabel) : undefined}
+                  onAdvance={rotating ? () => setTickerIndex((idx) => (idx + 1) % activeThreads.length) : undefined}
+                  enabled={settings.scrollThreadTitle}
+                  fontSize={isHorizontal ? Math.max(10, valueSize - 1) : Math.max(10.5, valueSize - 0.5)}
+                  color={textPrimary}
+                  fontFamily={pillFontFamily}
+                />
               </div>
               {activeThreads.length > 1 && (
                 <span
@@ -851,7 +850,16 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                   color: currentIsWaiting ? waitingText : textMuted,
                 }}
               >
-                {formatElapsed(currentThread.startedAt ?? currentThread.updatedAt, nowMs)}
+                <span className="inline-grid justify-items-end">
+                  {stable && activeThreads.map((t) => (
+                    <span key={t.threadId} aria-hidden className="col-start-1 row-start-1 invisible">
+                      {formatElapsed(t.startedAt ?? t.updatedAt, nowMs)}
+                    </span>
+                  ))}
+                  <span className="col-start-1 row-start-1">
+                    {formatElapsed(currentThread.startedAt ?? currentThread.updatedAt, nowMs)}
+                  </span>
+                </span>
               </span>
             </div>
           ) : (

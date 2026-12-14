@@ -82,6 +82,18 @@ mod tests {
     }
 
     #[test]
+    fn stable_ticker_width_defaults_on_and_can_be_disabled() {
+        let mut saved = serde_json::to_value(MonitorSettings::default()).unwrap();
+        assert_eq!(saved["stableTickerWidth"], true);
+        saved.as_object_mut().unwrap().remove("stableTickerWidth");
+        let mut legacy: MonitorSettings = serde_json::from_value(saved).unwrap();
+        assert!(legacy.stable_ticker_width);
+        legacy.stable_ticker_width = false;
+        let saved = serde_json::to_value(legacy).unwrap();
+        assert!(!serde_json::from_value::<MonitorSettings>(saved).unwrap().stable_ticker_width);
+    }
+
+    #[test]
     fn idle_dock_is_opt_in_and_survives_a_settings_round_trip() {
         let defaults = MonitorSettings::default();
         assert!(!defaults.taskbar_keep_visible_when_idle);

@@ -1689,6 +1689,91 @@ mod tests {
     }
 
     #[test]
+    fn failed_error_item_triggers_active_quota_reset_via_indexed_query() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 6, 9, 10, 0).unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE orchestration_v2_projection_runs (
+                run_id TEXT PRIMARY KEY,
+                provider TEXT,
+                provider_instance_id TEXT,
+                status TEXT,
+                requested_at TEXT
+            );
+            CREATE TABLE orchestration_v2_projection_turn_items (
+                turn_item_id TEXT PRIMARY KEY,
+                run_id TEXT,
+                type TEXT,
+                status TEXT,
+                updated_at TEXT,
+                payload_json TEXT
+            );
+            CREATE INDEX idx_failed_err ON orchestration_v2_projection_turn_items(updated_at DESC)
+                WHERE type = 'error' AND status = 'failed';
+            INSERT INTO orchestration_v2_projection_runs VALUES
+                ('run-1', 'antigravity', 'antigravity_2', 'failed', '2026-12-06T09:05:00Z');
+            INSERT INTO orchestration_v2_projection_turn_items VALUES
+                ('err-1', 'run-1', 'error', 'failed', '2026-12-06T09:08:00Z',
+                 '{"message":"Individual quota reached. Resets in 2h30m."}');
+            "#,
+        )
+        .unwrap();
+
+        let mut providers = BTreeMap::new();
+        let cached_limits = HashMap::new();
+        let mut runs_5h = HashMap::new();
+        let mut runs_7d = HashMap::new();
+        let mut last_ok_at = HashMap::new();
+        let mut active_quota_resets = HashMap::new();
+
+        collect_sqlite_provider_usage(
+            &conn,
+            now,
+            &mut providers,
+            &cached_limits,
+            &mut runs_5h,
+            &mut runs_7d,
+            &mut last_ok_at,
+            &mut active_quota_resets,
+        );
+
+        let reset = active_quota_resets
+            .get("antigravity_2")
+            .expect("failed error quota item must be detected");
+        assert!(reset.resets_at > now);
+    }
+
+    #[test]
+    fn codex_tail_scanner_finds_rate_limits_in_large_file() {
+        let tmp = std::env::temp_dir().join(format!(
+            "t3-peek-codex-tail-test-{}.jsonl",
+            std::process::id()
+        ));
+        let now = Utc.with_ymd_and_hms(2026, 12, 4, 10, 0, 0).unwrap();
+        let future_5h = (now + Duration::hours(3)).timestamp();
+
+        let mut content = String::with_capacity(400 * 1024);
+        let pad_line = "{\"type\":\"noop\",\"padding\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n";
+        while content.len() < 350 * 1024 {
+            content.push_str(pad_line);
+        }
+        content.push_str(&format!(
+            "{{\"payload\":{{\"rate_limits\":{{\"primary\":{{\"used_percent\":42.0,\"window_minutes\":300,\"resets_at\":{future_5h}}}}}}}}}\n"
+        ));
+        fs::write(&tmp, &content).unwrap();
+        let len = fs::metadata(&tmp).unwrap().len();
+
+        let (_, windows) = find_latest_codex_rate_limit_in_file(&tmp, len, now)
+            .expect("tail scan should locate rate_limits near EOF");
+        let _ = fs::remove_file(&tmp);
+
+        assert_eq!(windows.len(), 1);
+        assert_eq!(windows[0].label, "5h");
+        assert_eq!(windows[0].used_percent, 42.0);
+    }
+
+    #[test]
     fn generates_distinct_short_labels() {
         // Generic defaults keep crisp 2-letter codes
         assert_eq!(

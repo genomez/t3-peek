@@ -152,6 +152,7 @@ export interface MonitorSettings {
   backdropBlur: boolean;
   pillShadow: boolean;
   taskbarAutoFit: boolean;
+  taskbarKeepVisibleWhenIdle: boolean;
   scrollThreadTitle: boolean;
   autoCheckUpdates: boolean;
   labelFontSize: number;
@@ -226,6 +227,7 @@ export const DEFAULT_SETTINGS: MonitorSettings = {
   backdropBlur: true,
   pillShadow: true,
   taskbarAutoFit: true,
+  taskbarKeepVisibleWhenIdle: false,
   scrollThreadTitle: false,
   autoCheckUpdates: true,
   labelFontSize: 11,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   compactModelName,
   computeLimitsRevealLingerMs,
+  dockQuotaLabel,
   formatElapsed,
   formatQuotaPercent,
   formatRelativeTime,
@@ -9,6 +10,18 @@ import {
   providerQuotaPercent,
   truncateLabel,
 } from "./utils";
+
+describe("dockQuotaLabel", () => {
+  it("uses the same shorthand for weekly windows", () => {
+    expect(dockQuotaLabel("Weekly")).toBe("7d");
+    expect(dockQuotaLabel("7d")).toBe("7d");
+  });
+
+  it.each(["Weekly · Sonnet", "Gemini · Weekly", "5h", "Monthly"])(
+    "preserves %s",
+    (label) => expect(dockQuotaLabel(label)).toBe(label),
+  );
+});
 
 describe("formatElapsed", () => {
   it("formats minutes and seconds with zero padding", () => {

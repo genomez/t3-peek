@@ -14,6 +14,7 @@ import {
 } from "@/lib/types";
 import {
   cn,
+  computeLimitsRevealLingerMs,
   formatElapsed,
   formatProviderRateLimit,
   formatQuotaPercent,
@@ -197,9 +198,25 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const [tickerIndex, setTickerIndex] = useState(0);
   const [tickerPaused, setTickerPaused] = useState(false);
   const [limitWindowIds, setLimitWindowIds] = useState<Record<string, string>>({});
-  const [hoveredLimitId, setHoveredLimitId] = useState<string | null>(null);
+  const [limitsRevealActive, setLimitsRevealActive] = useState(false);
   const [popoverTab, setPopoverTab] = useState<PopoverTab>("all");
+  const limitsZoneRef = useRef<HTMLDivElement>(null);
+  const limitsHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const limitsIntentRef = useRef({
+    engaged: false,
+    enteredAt: 0,
+    directHover: false,
+    clicked: false,
+  });
   const effectiveGaugeStyle = settings.gaugeStyle === "bar" ? "bar" : "ring";
+
+  useEffect(() => {
+    return () => {
+      if (limitsHideTimerRef.current) {
+        clearTimeout(limitsHideTimerRef.current);
+      }
+    };
+  }, []);
 
   const activeThreads = useMemo(() => {
     const mainThreads = snapshot.threads.filter((t) => !t.isSubagentThread);
@@ -335,12 +352,78 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
 
   const handlePillClick = () => openPopoverTab("all");
 
+  const clearLimitsHideTimer = () => {
+    if (limitsHideTimerRef.current) {
+      clearTimeout(limitsHideTimerRef.current);
+      limitsHideTimerRef.current = null;
+    }
+  };
+
+  const engageLimitsReveal = (opts: { directHover?: boolean; clicked?: boolean } = {}) => {
+    clearLimitsHideTimer();
+    const intent = limitsIntentRef.current;
+    if (!intent.engaged) {
+      intent.engaged = true;
+      intent.enteredAt = performance.now();
+      intent.directHover = Boolean(opts.directHover);
+      intent.clicked = Boolean(opts.clicked);
+    } else {
+      if (opts.directHover) intent.directHover = true;
+      if (opts.clicked) intent.clicked = true;
+    }
+    setLimitsRevealActive(true);
+  };
+
+  const releaseLimitsReveal = () => {
+    const intent = limitsIntentRef.current;
+    if (!intent.engaged) return;
+    const dwellMs = performance.now() - intent.enteredAt;
+    const lingerMs = computeLimitsRevealLingerMs(dwellMs, {
+      clicked: intent.clicked,
+      directHover: intent.directHover,
+    });
+    intent.engaged = false;
+    intent.directHover = false;
+    intent.clicked = false;
+    clearLimitsHideTimer();
+    limitsHideTimerRef.current = setTimeout(() => {
+      limitsHideTimerRef.current = null;
+      setLimitsRevealActive(false);
+    }, lingerMs);
+  };
+
+  const handleCapsuleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!showLimitsPill) return;
+    const zone = limitsZoneRef.current;
+    if (!zone) return;
+    const rect = zone.getBoundingClientRect();
+    const proximityPx = 24;
+    const dx =
+      e.clientX < rect.left
+        ? rect.left - e.clientX
+        : e.clientX > rect.right
+          ? e.clientX - rect.right
+          : 0;
+    const dy =
+      e.clientY < rect.top
+        ? rect.top - e.clientY
+        : e.clientY > rect.bottom
+          ? e.clientY - rect.bottom
+          : 0;
+    if (dx <= proximityPx && dy <= proximityPx) {
+      engageLimitsReveal({ directHover: dx === 0 && dy === 0 });
+    } else if (limitsIntentRef.current.engaged) {
+      releaseLimitsReveal();
+    }
+  };
+
   const handleCycleProviderWindow = (
     e: React.MouseEvent,
     providerId: string,
     nextWindowId: string | undefined,
   ) => {
     e.stopPropagation();
+    engageLimitsReveal({ directHover: true, clicked: true });
     if (!nextWindowId) return;
     setLimitWindowIds((prev) => ({
       ...prev,
@@ -402,6 +485,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
 
   const hudCapsule = (
     <div
+      onMouseMove={handleCapsuleMouseMove}
+      onMouseLeave={releaseLimitsReveal}
       className={cn(
         "flex select-none",
         isHorizontal
@@ -618,6 +703,11 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       )}
 
       {showLimitsPill && (
+        <div
+          ref={limitsZoneRef}
+          onMouseEnter={() => engageLimitsReveal({ directHover: true })}
+          className={cn("flex shrink-0", !isHorizontal && "w-full")}
+        >
         <HudPill
           label={quotaLabel}
           horizontal={isHorizontal}
@@ -629,7 +719,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           fontFamily={pillFontFamily}
           highlight={anyVisibleLimitExhausted ? "rose" : "none"}
           onClick={() => openPopoverTab("limits")}
-          title={`Provider quota ${quotaMode === "remaining" ? "remaining" : "used"} · Click a gauge to switch time windows · Click ${quotaLabel} for details`}
+          title={`Provider quota ${quotaMode === "remaining" ? "remaining" : "used"} · Hover near or over limits to reveal percentages · Click a gauge to switch time windows`}
         >
           <div
             className={cn(
@@ -646,7 +736,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               const percent = providerQuotaPercent(activeWin, quotaMode);
               const isExhausted = activeWin.isExact && activeWin.usedPercent >= 100;
               const isHigh = Boolean(prov.rateLimitResetsAt) || (activeWin.isExact && activeWin.usedPercent >= 90);
-              const isHovered = hoveredLimitId === prov.id;
+              const showPercent = limitsRevealActive;
               const ringColor = activeWin.isExact
                 ? getLimitRingColor(prov, activeWin.usedPercent)
                 : trackColor;
@@ -673,10 +763,6 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                   key={prov.id}
                   type="button"
                   onClick={(e) => handleCycleProviderWindow(e, prov.id, nextWin?.id)}
-                  onMouseEnter={() => setHoveredLimitId(prov.id)}
-                  onMouseLeave={() =>
-                    setHoveredLimitId((cur) => (cur === prov.id ? null : cur))
-                  }
                   title={tip}
                   className="pressable inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-full bg-transparent border-0 p-0 cursor-pointer outline-none"
                 >
@@ -709,12 +795,13 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                     {prov.shortLabel}
                   </span>
                   <span
-                    className={cn("tabular-nums leading-none text-left", !isHovered && "max-w-[7ch] truncate")}
+                    className={cn("tabular-nums leading-none text-left", !showPercent && "max-w-[7ch] truncate")}
                     style={{
                       fontSize: Math.max(9, valueSize - 3),
                       fontFamily: pillFontFamily,
-                      minWidth: isHovered ? "2.4em" : undefined,
-                      color: isHovered
+                      minWidth: showPercent ? "2.4em" : undefined,
+                      transition: "color 150ms var(--ease-out)",
+                      color: showPercent
                         ? isHigh
                           ? offlineRed
                           : activeWin.isExact
@@ -723,13 +810,14 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                         : textMuted,
                     }}
                   >
-                    {isHovered ? formatQuotaPercent(percent) : activeWin.label}
+                    {showPercent ? formatQuotaPercent(percent) : activeWin.label}
                   </span>
                 </button>
               );
             })}
           </div>
         </HudPill>
+        </div>
       )}
 
       {/* ACT — Live 2.5-Minute Agent Action Cadence + Actions/Min */}

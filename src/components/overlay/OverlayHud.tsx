@@ -18,6 +18,7 @@ import {
 import {
   cn,
   computeLimitsRevealLingerMs,
+  dockQuotaLabel,
   formatElapsed,
   formatProviderRateLimit,
   formatQuotaPercent,
@@ -965,7 +966,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                   </span>
                   <QuotaValueMorph
                     providerId={prov.id}
-                    label={activeWin.label}
+                    label={isTaskbar ? dockQuotaLabel(activeWin.label) : activeWin.label}
                     percentText={formatQuotaPercent(percent)}
                     showPercent={showPercent}
                     stableWidth={autoFit}

@@ -126,7 +126,7 @@ export const MetricsTab: React.FC = () => {
         />
         <SettingRow
           label="Active thread"
-          hint="Cycles every 5s when multiple run"
+          hint="Rotates after 5 seconds or once a longer title finishes scrolling. Hover to pause."
           control={
             <ToggleSwitch
               checked={settings.showTickerPill}

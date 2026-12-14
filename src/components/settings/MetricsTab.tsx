@@ -149,6 +149,19 @@ export const MetricsTab: React.FC = () => {
             }
           />
         )}
+        {settings.showTickerPill && (
+          <SettingRow
+            label="Keep width stable during rotation"
+            hint="Reserve space for the widest active title, up to the usual width limit."
+            control={
+              <ToggleSwitch
+                checked={settings.stableTickerWidth}
+                onCheckedChange={(v) => void updateSettings({ stableTickerWidth: v })}
+                ariaLabel="Keep width stable during rotation"
+              />
+            }
+          />
+        )}
         <SettingRow
           label="Activity graph"
           hint="Events per minute (2.5m window)"

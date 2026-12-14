@@ -218,6 +218,25 @@
   animation: title-marquee-pan var(--marquee-duration, 7s) linear infinite;
 }
 
+/* A single pass owns the rotation clock. Hold both ends so the last words stay readable. */
+@keyframes title-cycle {
+  0%, 18% { transform: translateX(0); }
+  80%, 100% { transform: translateX(var(--marquee-shift, 0px)); }
+}
+
+@keyframes title-hold {
+  from, to { opacity: 1; }
+}
+
+.title-cycle {
+  animation: title-hold 5s linear forwards;
+}
+
+.title-cycle.title-marquee-active {
+  animation: title-cycle var(--marquee-duration) linear forwards;
+}
+
+button:hover .title-cycle,
 .title-marquee-wrap:hover .title-marquee-active {
   animation-play-state: paused;
 }
@@ -281,6 +300,9 @@
   .vm-dot-pulse,
   .title-marquee-active {
     animation: none;
+  }
+  .title-cycle.title-marquee-active {
+    animation: title-hold 5s linear forwards;
   }
   .pressable {
     transition: none;

@@ -101,7 +101,7 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
 
   const shouldScroll = enabled && overflowPx > 0;
   const durationSec = onAdvance
-    ? Math.max(5, overflowPx / 26 + 2)
+    ? overflowPx / 26
     : Math.max(4.5, Math.min(14, overflowPx / 26 + 3));
 
   return (
@@ -112,7 +112,9 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
       <span
         ref={textRef}
         key={onAdvance ? overflowPx : undefined}
-        onAnimationEnd={onAdvance}
+        onAnimationEnd={(event) => {
+          if (event.animationName === "title-hold") onAdvance?.();
+        }}
         className={cn(
           "col-start-1 row-start-1 font-medium leading-none py-[1px]",
           onAdvance && "title-cycle",
@@ -124,7 +126,7 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
             color,
             fontFamily,
             "--marquee-shift": `-${overflowPx}px`,
-            "--marquee-duration": `${durationSec.toFixed(1)}s`,
+            "--marquee-duration": `${durationSec}s`,
           } as React.CSSProperties
         }
       >

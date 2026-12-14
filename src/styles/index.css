@@ -218,10 +218,9 @@
   animation: title-marquee-pan var(--marquee-duration, 7s) linear infinite;
 }
 
-/* A single pass owns the rotation clock. Hold both ends so the last words stay readable. */
 @keyframes title-cycle {
-  0%, 18% { transform: translateX(0); }
-  80%, 100% { transform: translateX(var(--marquee-shift, 0px)); }
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--marquee-shift, 0px)); }
 }
 
 @keyframes title-hold {
@@ -233,7 +232,13 @@
 }
 
 .title-cycle.title-marquee-active {
-  animation: title-cycle var(--marquee-duration) linear forwards;
+  /* Only title-hold advances the ticker. Pause both clocks together on hover. */
+  --start-hold: 1s;
+  --end-hold: 1.5s;
+  --pass: calc(var(--start-hold) + var(--marquee-duration) + var(--end-hold));
+  animation:
+    title-cycle var(--marquee-duration) linear var(--start-hold) forwards,
+    title-hold max(5s, var(--pass)) linear forwards;
 }
 
 button:hover .title-cycle,

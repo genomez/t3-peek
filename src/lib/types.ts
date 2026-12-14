@@ -154,6 +154,7 @@ export interface MonitorSettings {
   taskbarAutoFit: boolean;
   taskbarKeepVisibleWhenIdle: boolean;
   scrollThreadTitle: boolean;
+  stableTickerWidth: boolean;
   autoCheckUpdates: boolean;
   labelFontSize: number;
   valueFontSize: number;
@@ -229,6 +230,7 @@ export const DEFAULT_SETTINGS: MonitorSettings = {
   taskbarAutoFit: true,
   taskbarKeepVisibleWhenIdle: false,
   scrollThreadTitle: false,
+  stableTickerWidth: true,
   autoCheckUpdates: true,
   labelFontSize: 11,
   valueFontSize: 13,

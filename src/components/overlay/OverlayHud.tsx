@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HudPill } from "./HudPill";
-import { OverlayDragHandle, useOverlayDrag } from "./OverlayDragHandle";
+import { OverlayDragHandle } from "./OverlayDragHandle";
+import { useOverlayDrag } from "./useOverlayDrag";
 import { ActivitySparkline, LimitBar, LimitRing, ProgressBar, ProgressRing } from "./MicroGauges";
 import { ThreadPopover, type PopoverTab } from "./ThreadPopover";
 import {

@@ -230,6 +230,17 @@
   transition: width 200ms var(--ease-out);
 }
 
+/* Size both quota states together so hover never changes dock membership. */
+.quota-morph-slot[data-stable] {
+  display: inline-grid;
+  align-items: start;
+}
+
+.quota-morph-slot[data-stable] .quota-morph-layer {
+  position: relative;
+  grid-area: 1 / 1;
+}
+
 .quota-morph-slot[data-revealed="false"] {
   transition-duration: 170ms;
 }

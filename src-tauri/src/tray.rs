@@ -1,6 +1,7 @@
 use crate::settings::SettingsManager;
 use crate::types::{MonitorSnapshot, PlacementMode};
 use crate::window_manager;
+use std::sync::{Mutex, OnceLock};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -73,6 +74,10 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), tauri::Error> {
 }
 
 pub fn update_tray_status(app: &AppHandle, snapshot: &MonitorSnapshot) {
+    static LAST_TOOLTIP: OnceLock<Mutex<String>> = OnceLock::new();
+    #[cfg(target_os = "macos")]
+    static LAST_TITLE: OnceLock<Mutex<String>> = OnceLock::new();
+
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
@@ -95,7 +100,22 @@ pub fn update_tray_status(app: &AppHandle, snapshot: &MonitorSnapshot) {
             snapshot.completed_today_count
         )
     };
-    let _ = tray.set_tooltip(Some(&status_line));
+
+    let tooltip_changed = LAST_TOOLTIP
+        .get_or_init(|| Mutex::new(String::new()))
+        .lock()
+        .map(|mut prev| {
+            if *prev != status_line {
+                *prev = status_line.clone();
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap_or(true);
+    if tooltip_changed {
+        let _ = tray.set_tooltip(Some(&status_line));
+    }
 
     #[cfg(target_os = "macos")]
     {
@@ -108,7 +128,21 @@ pub fn update_tray_status(app: &AppHandle, snapshot: &MonitorSnapshot) {
         } else {
             "T3 Idle".to_string()
         };
-        let _ = tray.set_title(Some(&menu_title));
+        let title_changed = LAST_TITLE
+            .get_or_init(|| Mutex::new(String::new()))
+            .lock()
+            .map(|mut prev| {
+                if *prev != menu_title {
+                    *prev = menu_title.clone();
+                    true
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(true);
+        if title_changed {
+            let _ = tray.set_title(Some(&menu_title));
+        }
     }
 }
 

@@ -31,6 +31,7 @@ interface OverlayHudProps {
   popoverOpen: boolean;
   onPopoverOpenChange: (open: boolean) => void;
   onTogglePlacement?: () => void;
+  onLimitsExpandChange?: (expanded: boolean, extraWidthPx: number) => void;
   previewMode?: boolean;
 }
 
@@ -106,6 +107,84 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
         {text}
       </span>
     </div>
+  );
+};
+
+interface QuotaValueMorphProps {
+  providerId: string;
+  label: string;
+  percentText: string;
+  showPercent: boolean;
+  fontSize: number;
+  fontFamily: string;
+  labelColor: string;
+  percentColor: string;
+  onMeasureDelta?: (providerId: string, deltaPx: number) => void;
+}
+
+const QuotaValueMorph: React.FC<QuotaValueMorphProps> = ({
+  providerId,
+  label,
+  percentText,
+  showPercent,
+  fontSize,
+  fontFamily,
+  labelColor,
+  percentColor,
+  onMeasureDelta,
+}) => {
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const percentRef = useRef<HTMLSpanElement>(null);
+  const [widths, setWidths] = useState<{ labelW: number; percentW: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const labelEl = labelRef.current;
+    const percentEl = percentRef.current;
+    if (!labelEl || !percentEl) return;
+    const labelW = Math.ceil(labelEl.getBoundingClientRect().width);
+    const percentW = Math.ceil(percentEl.getBoundingClientRect().width);
+    if (labelW > 0 || percentW > 0) {
+      setWidths((prev) =>
+        prev && prev.labelW === labelW && prev.percentW === percentW
+          ? prev
+          : { labelW, percentW },
+      );
+      onMeasureDelta?.(providerId, Math.max(0, percentW - labelW));
+    }
+  }, [providerId, label, percentText, fontSize, fontFamily, onMeasureDelta]);
+
+  const targetWidth = widths ? (showPercent ? widths.percentW : widths.labelW) : undefined;
+  const revealedAttr = showPercent ? "true" : "false";
+
+  return (
+    <span
+      className="quota-morph-slot tabular-nums leading-none text-left"
+      data-revealed={revealedAttr}
+      style={{
+        fontSize,
+        fontFamily,
+        width: targetWidth !== undefined ? `${targetWidth}px` : undefined,
+      }}
+    >
+      <span
+        ref={labelRef}
+        data-role="label"
+        data-revealed={revealedAttr}
+        className="quota-morph-layer max-w-[7ch] truncate"
+        style={{ color: labelColor }}
+      >
+        {label}
+      </span>
+      <span
+        ref={percentRef}
+        data-role="percent"
+        data-revealed={revealedAttr}
+        className="quota-morph-layer whitespace-nowrap"
+        style={{ color: percentColor }}
+      >
+        {percentText}
+      </span>
+    </span>
   );
 };
 
@@ -192,6 +271,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   popoverOpen,
   onPopoverOpenChange,
   onTogglePlacement,
+  onLimitsExpandChange,
   previewMode = false,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -202,6 +282,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const [popoverTab, setPopoverTab] = useState<PopoverTab>("all");
   const limitsZoneRef = useRef<HTMLDivElement>(null);
   const limitsHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const limitExpandDeltasRef = useRef<Map<string, number>>(new Map());
   const limitsIntentRef = useRef({
     engaged: false,
     enteredAt: 0,
@@ -209,6 +290,10 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     clicked: false,
   });
   const effectiveGaugeStyle = settings.gaugeStyle === "bar" ? "bar" : "ring";
+
+  const handleMeasureLimitDelta = useRef((providerId: string, deltaPx: number) => {
+    limitExpandDeltasRef.current.set(providerId, deltaPx);
+  }).current;
 
   useEffect(() => {
     return () => {
@@ -476,6 +561,23 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
 
   const maxVisibleLimits = compact ? 4 : 5;
   const visibleProviderLimits = providerLimits.slice(0, maxVisibleLimits);
+  const visibleProviderIdsKey = visibleProviderLimits.map((p) => p.id).join(",");
+
+  useLayoutEffect(() => {
+    if (!onLimitsExpandChange) return;
+    if (!showLimitsPill || !limitsRevealActive) {
+      onLimitsExpandChange(false, 0);
+      return;
+    }
+    let extraWidthPx = 0;
+    for (const id of visibleProviderIdsKey.split(",")) {
+      if (id) {
+        extraWidthPx += limitExpandDeltasRef.current.get(id) ?? 0;
+      }
+    }
+    onLimitsExpandChange(true, extraWidthPx);
+  }, [limitsRevealActive, showLimitsPill, visibleProviderIdsKey, onLimitsExpandChange]);
+
   const activeWindowIndex = (provider: ProviderLimitSummary) =>
     Math.max(0, provider.windows.findIndex((window) => window.id === limitWindowIds[provider.id]));
   const anyVisibleLimitExhausted = visibleProviderLimits.some((prov) => {
@@ -794,24 +896,23 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                   >
                     {prov.shortLabel}
                   </span>
-                  <span
-                    className={cn("tabular-nums leading-none text-left", !showPercent && "max-w-[7ch] truncate")}
-                    style={{
-                      fontSize: Math.max(9, valueSize - 3),
-                      fontFamily: pillFontFamily,
-                      minWidth: showPercent ? "2.4em" : undefined,
-                      transition: "color 150ms var(--ease-out)",
-                      color: showPercent
-                        ? isHigh
-                          ? offlineRed
-                          : activeWin.isExact
-                            ? textPrimary
-                            : textMuted
-                        : textMuted,
-                    }}
-                  >
-                    {showPercent ? formatQuotaPercent(percent) : activeWin.label}
-                  </span>
+                  <QuotaValueMorph
+                    providerId={prov.id}
+                    label={activeWin.label}
+                    percentText={formatQuotaPercent(percent)}
+                    showPercent={showPercent}
+                    fontSize={Math.max(9, valueSize - 3)}
+                    fontFamily={pillFontFamily}
+                    labelColor={textMuted}
+                    percentColor={
+                      isHigh
+                        ? offlineRed
+                        : activeWin.isExact
+                          ? textPrimary
+                          : textMuted
+                    }
+                    onMeasureDelta={handleMeasureLimitDelta}
+                  />
                 </button>
               );
             })}

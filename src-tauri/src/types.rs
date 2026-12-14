@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MonitorSnapshot {
     pub generated_at: String,
@@ -45,7 +45,47 @@ impl Default for MonitorSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+impl MonitorSnapshot {
+    /// Returns true if two snapshots represent the same user-visible telemetry state,
+    /// ignoring wall-clock timestamps (`generated_at` and the local environment's `last_updated_at`).
+    pub fn same_content(&self, other: &Self) -> bool {
+        if self.server_online != other.server_online
+            || self.server_version != other.server_version
+            || self.server_started_at != other.server_started_at
+            || self.data_dir != other.data_dir
+            || self.working_count != other.working_count
+            || self.attention_count != other.attention_count
+            || self.subagent_active_count != other.subagent_active_count
+            || self.workflow_active_count != other.workflow_active_count
+            || self.completed_today_count != other.completed_today_count
+            || self.failed_recent_count != other.failed_recent_count
+            || self.events_per_minute != other.events_per_minute
+            || self.activity_series != other.activity_series
+            || self.threads != other.threads
+            || self.provider_limits != other.provider_limits
+            || self.environments.len() != other.environments.len()
+        {
+            return false;
+        }
+        self.environments
+            .iter()
+            .zip(other.environments.iter())
+            .all(|(a, b)| {
+                a.id == b.id
+                    && a.label == b.label
+                    && a.kind == b.kind
+                    && a.status == b.status
+                    && a.url == b.url
+                    && a.ssh_host == b.ssh_host
+                    && a.working_count == b.working_count
+                    && a.attention_count == b.attention_count
+                    && a.last_error == b.last_error
+                    && (a.kind == "local" || a.last_updated_at == b.last_updated_at)
+            })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderLimitWindow {
     pub id: String,
@@ -60,7 +100,7 @@ pub struct ProviderLimitWindow {
     pub is_shared: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderLimitSummary {
     pub id: String,
@@ -76,7 +116,7 @@ pub struct ProviderLimitSummary {
     pub shared_windows: Vec<ProviderLimitWindow>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadSummary {
     pub thread_id: String,
@@ -100,7 +140,7 @@ pub struct ThreadSummary {
     pub is_subagent_thread: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentSummary {
     pub id: String,

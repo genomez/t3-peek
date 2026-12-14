@@ -1,17 +1,388 @@
 use crate::types::{EnvironmentSummary, MonitorSnapshot, ThreadSummary};
-use chrono::{DateTime, Duration, Local, TimeZone, Utc};
+use chrono::{DateTime, Duration, Local, NaiveDate, TimeZone, Utc};
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration as StdDuration, Instant, SystemTime};
 
-#[derive(Debug, Deserialize)]
+const SPARKLINE_BUCKETS: usize = 30;
+const SPARKLINE_BUCKET_SECS: i64 = 5;
+const SPARKLINE_WINDOW_SECS: i64 = (SPARKLINE_BUCKETS as i64) * SPARKLINE_BUCKET_SECS;
+
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ServerRuntimeFile {
     pid: Option<u32>,
     server_version: Option<String>,
     started_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelSelectionPayload {
+    model: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadLineagePayload {
+    relationship_to_parent: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadPayload {
+    branch: Option<String>,
+    model_selection: Option<ModelSelectionPayload>,
+    lineage: Option<ThreadLineagePayload>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RunPayload {
+    model_selection: Option<ModelSelectionPayload>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct SchemaFlags {
+    has_runtime_requests: bool,
+    has_subagents: bool,
+    has_workflow_runs: bool,
+    has_runs: bool,
+    has_threads: bool,
+    has_projects: bool,
+    has_turn_items: bool,
+    has_turn_items_thread_id: bool,
+    has_peer_links: bool,
+    peer_links_has_expires_at: bool,
+}
+
+impl SchemaFlags {
+    fn inspect(conn: &Connection) -> Self {
+        let has_turn_items = table_exists(conn, "orchestration_v2_projection_turn_items");
+        let has_peer_links = table_exists(conn, "peer_environment_links");
+        Self {
+            has_runtime_requests: table_exists(
+                conn,
+                "orchestration_v2_projection_runtime_requests",
+            ),
+            has_subagents: table_exists(conn, "orchestration_v2_projection_subagents"),
+            has_workflow_runs: table_exists(conn, "workflow_runs"),
+            has_runs: table_exists(conn, "orchestration_v2_projection_runs"),
+            has_threads: table_exists(conn, "orchestration_v2_projection_threads"),
+            has_projects: table_exists(conn, "projection_projects"),
+            has_turn_items,
+            has_turn_items_thread_id: has_turn_items
+                && column_exists(conn, "orchestration_v2_projection_turn_items", "thread_id"),
+            has_peer_links,
+            peer_links_has_expires_at: has_peer_links
+                && column_exists(conn, "peer_environment_links", "expires_at"),
+        }
+    }
+}
+
+/// Persistent read-only SQLite reader that reuses a single connection across polling ticks,
+/// caches schema introspection (`PRAGMA schema_version`), and skips SQL queries on idle ticks
+/// via `PRAGMA data_version` while still advancing the 150-second sliding activity sparkline.
+#[derive(Default)]
+pub struct LocalSqliteReader {
+    db_path: Option<PathBuf>,
+    conn: Option<Connection>,
+    schema_version: Option<i64>,
+    schema: SchemaFlags,
+    last_data_version: Option<i64>,
+    last_server_online: Option<bool>,
+    last_local_date: Option<NaiveDate>,
+    last_full_read: Option<Instant>,
+    cached_snapshot: Option<MonitorSnapshot>,
+    cached_sparkline_ts: Vec<DateTime<Utc>>,
+    runtime_path: Option<PathBuf>,
+    runtime_stamp: Option<(SystemTime, u64)>,
+    cached_runtime: Option<ServerRuntimeFile>,
+}
+
+impl LocalSqliteReader {
+    pub fn read_local_snapshot(&mut self, override_dir: Option<&str>) -> MonitorSnapshot {
+        let data_dir = resolve_t3_userdata_dir(override_dir);
+        let now = Utc::now();
+        let data_dir_str = data_dir.to_string_lossy().to_string();
+
+        // 1. Check server-runtime.json (cached by file mtime+size) and PID liveness
+        let runtime = self.read_runtime_file(&data_dir.join("server-runtime.json"));
+        let server_version = runtime.as_ref().and_then(|r| r.server_version.clone());
+        let server_started_at = runtime.as_ref().and_then(|r| r.started_at.clone());
+        let server_online = runtime
+            .as_ref()
+            .and_then(|r| r.pid)
+            .map(is_pid_alive)
+            .unwrap_or(false);
+
+        let db_path = data_dir.join("statev2.sqlite");
+        if !db_path.exists() {
+            self.reset_connection();
+            let mut snapshot = MonitorSnapshot {
+                generated_at: now.to_rfc3339(),
+                server_online,
+                server_version,
+                server_started_at,
+                data_dir: data_dir_str,
+                ..MonitorSnapshot::default()
+            };
+            snapshot.environments.push(EnvironmentSummary {
+                id: "local".to_string(),
+                label: "Local".to_string(),
+                kind: "local".to_string(),
+                status: "offline".to_string(),
+                url: None,
+                ssh_host: None,
+                working_count: 0,
+                attention_count: 0,
+                last_updated_at: Some(snapshot.generated_at.clone()),
+                last_error: Some(format!(
+                    "T3 Code database not found at {}",
+                    db_path.display()
+                )),
+            });
+            return snapshot;
+        }
+
+        if let Err(err) = self.ensure_connection(&db_path) {
+            let mut snapshot = MonitorSnapshot {
+                generated_at: now.to_rfc3339(),
+                server_online,
+                server_version,
+                server_started_at,
+                data_dir: data_dir_str,
+                ..MonitorSnapshot::default()
+            };
+            snapshot.environments.push(EnvironmentSummary {
+                id: "local".to_string(),
+                label: "Local".to_string(),
+                kind: "local".to_string(),
+                status: "error".to_string(),
+                url: None,
+                ssh_host: None,
+                working_count: 0,
+                attention_count: 0,
+                last_updated_at: Some(snapshot.generated_at.clone()),
+                last_error: Some(err),
+            });
+            return snapshot;
+        }
+
+        let local_date = Local::now().date_naive();
+        let versions = self
+            .conn
+            .as_ref()
+            .and_then(|c| query_db_versions(c).ok());
+
+        let Some((data_version, schema_version)) = versions else {
+            // Connection went stale (e.g. database file replaced); reopen once.
+            self.reset_connection();
+            if let Err(err) = self.ensure_connection(&db_path) {
+                let mut snapshot = MonitorSnapshot {
+                    generated_at: now.to_rfc3339(),
+                    server_online,
+                    server_version,
+                    server_started_at,
+                    data_dir: data_dir_str,
+                    ..MonitorSnapshot::default()
+                };
+                snapshot.environments.push(EnvironmentSummary {
+                    id: "local".to_string(),
+                    label: "Local".to_string(),
+                    kind: "local".to_string(),
+                    status: "error".to_string(),
+                    url: None,
+                    ssh_host: None,
+                    working_count: 0,
+                    attention_count: 0,
+                    last_updated_at: Some(snapshot.generated_at.clone()),
+                    last_error: Some(err),
+                });
+                return snapshot;
+            }
+            return self.perform_full_read(
+                now,
+                local_date,
+                data_dir_str,
+                server_online,
+                server_version,
+                server_started_at,
+            );
+        };
+
+        // Refresh cached schema flags only when schema_version changes
+        if self.schema_version != Some(schema_version) {
+            if let Some(conn) = self.conn.as_ref() {
+                self.schema = SchemaFlags::inspect(conn);
+                self.schema_version = Some(schema_version);
+                self.last_data_version = None;
+            }
+        }
+
+        // Fast path: if SQLite data_version, server liveness, and calendar day are unchanged
+        // (and we refreshed within the last 60s so 24h rolling counters stay fresh), skip all SQL
+        // and only re-bucket the in-memory 150s sparkline timestamps against `now`.
+        let cache_fresh = self.last_data_version == Some(data_version)
+            && self.last_server_online == Some(server_online)
+            && self.last_local_date == Some(local_date)
+            && self
+                .last_full_read
+                .is_some_and(|t| t.elapsed() < StdDuration::from_secs(60));
+
+        if cache_fresh {
+            if let Some(mut snap) = self.cached_snapshot.clone() {
+                let cutoff = now - Duration::seconds(SPARKLINE_WINDOW_SECS);
+                self.cached_sparkline_ts.retain(|ts| *ts >= cutoff);
+                let (series, epm) = bucket_activity_timestamps(&self.cached_sparkline_ts, now);
+                let now_str = now.to_rfc3339();
+                snap.generated_at = now_str.clone();
+                snap.server_version = server_version;
+                snap.server_started_at = server_started_at;
+                snap.data_dir = data_dir_str;
+                snap.activity_series = series;
+                snap.events_per_minute = epm;
+                if let Some(local_env) = snap.environments.iter_mut().find(|e| e.kind == "local") {
+                    local_env.last_updated_at = Some(now_str);
+                }
+                return snap;
+            }
+        }
+
+        let snap = self.perform_full_read(
+            now,
+            local_date,
+            data_dir_str,
+            server_online,
+            server_version,
+            server_started_at,
+        );
+        self.last_data_version = Some(data_version);
+        snap
+    }
+
+    /// Borrows the persistent read-only SQLite connection if it is currently open for `data_dir`.
+    pub fn connection_for_dir(&self, data_dir: &Path) -> Option<&Connection> {
+        let expected = data_dir.join("statev2.sqlite");
+        if self.db_path.as_deref() == Some(expected.as_path()) {
+            self.conn.as_ref()
+        } else {
+            None
+        }
+    }
+
+    fn perform_full_read(
+        &mut self,
+        now: DateTime<Utc>,
+        local_date: NaiveDate,
+        data_dir_str: String,
+        server_online: bool,
+        server_version: Option<String>,
+        server_started_at: Option<String>,
+    ) -> MonitorSnapshot {
+        let Some(conn) = self.conn.as_ref() else {
+            return MonitorSnapshot {
+                generated_at: now.to_rfc3339(),
+                server_online,
+                server_version,
+                server_started_at,
+                data_dir: data_dir_str,
+                ..MonitorSnapshot::default()
+            };
+        };
+
+        match read_from_connection_with_schema(conn, server_online, now, &self.schema) {
+            Ok((mut parsed, sparkline_ts)) => {
+                parsed.server_version = server_version;
+                parsed.server_started_at = server_started_at;
+                parsed.data_dir = data_dir_str;
+                self.cached_sparkline_ts = sparkline_ts;
+                self.cached_snapshot = Some(parsed.clone());
+                self.last_server_online = Some(server_online);
+                self.last_local_date = Some(local_date);
+                self.last_full_read = Some(Instant::now());
+                parsed
+            }
+            Err(err) => {
+                self.reset_connection();
+                let mut snapshot = MonitorSnapshot {
+                    generated_at: now.to_rfc3339(),
+                    server_online,
+                    server_version,
+                    server_started_at,
+                    data_dir: data_dir_str,
+                    ..MonitorSnapshot::default()
+                };
+                snapshot.environments.push(EnvironmentSummary {
+                    id: "local".to_string(),
+                    label: "Local".to_string(),
+                    kind: "local".to_string(),
+                    status: "error".to_string(),
+                    url: None,
+                    ssh_host: None,
+                    working_count: 0,
+                    attention_count: 0,
+                    last_updated_at: Some(snapshot.generated_at.clone()),
+                    last_error: Some(err),
+                });
+                snapshot
+            }
+        }
+    }
+
+    fn ensure_connection(&mut self, db_path: &Path) -> Result<(), String> {
+        if self.conn.is_some() && self.db_path.as_deref() == Some(db_path) {
+            return Ok(());
+        }
+        self.reset_connection();
+        let conn = Connection::open_with_flags(
+            db_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|e| format!("Could not open statev2.sqlite: {e}"))?;
+        let _ = conn.busy_timeout(StdDuration::from_millis(300));
+        let schema = SchemaFlags::inspect(&conn);
+        let schema_version = query_db_versions(&conn).ok().map(|(_, sv)| sv);
+        self.db_path = Some(db_path.to_path_buf());
+        self.conn = Some(conn);
+        self.schema = schema;
+        self.schema_version = schema_version;
+        Ok(())
+    }
+
+    fn reset_connection(&mut self) {
+        self.conn = None;
+        self.db_path = None;
+        self.schema_version = None;
+        self.last_data_version = None;
+        self.last_full_read = None;
+        self.cached_snapshot = None;
+        self.cached_sparkline_ts.clear();
+    }
+
+    fn read_runtime_file(&mut self, runtime_path: &Path) -> Option<ServerRuntimeFile> {
+        let meta = fs::metadata(runtime_path).ok()?;
+        let mtime = meta.modified().ok()?;
+        let stamp = (mtime, meta.len());
+        if self.runtime_path.as_deref() == Some(runtime_path) && self.runtime_stamp == Some(stamp) {
+            return self.cached_runtime.clone();
+        }
+        let raw = fs::read_to_string(runtime_path).ok()?;
+        let parsed = serde_json::from_str::<ServerRuntimeFile>(&raw).ok();
+        self.runtime_path = Some(runtime_path.to_path_buf());
+        self.runtime_stamp = Some(stamp);
+        self.cached_runtime = parsed.clone();
+        parsed
+    }
+}
+
+fn query_db_versions(conn: &Connection) -> rusqlite::Result<(i64, i64)> {
+    let data_version: i64 = conn.pragma_query_value(None, "data_version", |r| r.get(0))?;
+    let schema_version: i64 = conn.pragma_query_value(None, "schema_version", |r| r.get(0))?;
+    Ok((data_version, schema_version))
 }
 
 pub fn resolve_t3_userdata_dir(override_dir: Option<&str>) -> PathBuf {
@@ -43,68 +414,13 @@ pub fn resolve_t3_userdata_dir(override_dir: Option<&str>) -> PathBuf {
         .join("userdata")
 }
 
+#[allow(dead_code)]
 pub fn read_local_snapshot(override_dir: Option<&str>) -> MonitorSnapshot {
-    let data_dir = resolve_t3_userdata_dir(override_dir);
-    let mut snapshot = MonitorSnapshot {
-        generated_at: Utc::now().to_rfc3339(),
-        data_dir: data_dir.to_string_lossy().to_string(),
-        ..MonitorSnapshot::default()
-    };
-
-    // 1. Check server-runtime.json for liveness and version
-    let runtime_path = data_dir.join("server-runtime.json");
-    if let Ok(raw) = fs::read_to_string(&runtime_path) {
-        if let Ok(rt) = serde_json::from_str::<ServerRuntimeFile>(&raw) {
-            snapshot.server_version = rt.server_version;
-            snapshot.server_started_at = rt.started_at;
-            if let Some(pid) = rt.pid {
-                snapshot.server_online = is_pid_alive(pid);
-            }
-        }
-    }
-
-    let db_path = data_dir.join("statev2.sqlite");
-    if !db_path.exists() {
-        snapshot.environments.push(EnvironmentSummary {
-            id: "local".to_string(),
-            label: "Local".to_string(),
-            kind: "local".to_string(),
-            status: "offline".to_string(),
-            url: None,
-            ssh_host: None,
-            working_count: 0,
-            attention_count: 0,
-            last_updated_at: Some(snapshot.generated_at.clone()),
-            last_error: Some(format!("T3 Code database not found at {}", db_path.display())),
-        });
-        return snapshot;
-    }
-
-    match read_from_sqlite_path(&db_path, snapshot.server_online) {
-        Ok(mut parsed) => {
-            parsed.server_version = snapshot.server_version;
-            parsed.server_started_at = snapshot.server_started_at;
-            parsed.data_dir = snapshot.data_dir;
-            parsed
-        }
-        Err(err) => {
-            snapshot.environments.push(EnvironmentSummary {
-                id: "local".to_string(),
-                label: "Local".to_string(),
-                kind: "local".to_string(),
-                status: "error".to_string(),
-                url: None,
-                ssh_host: None,
-                working_count: 0,
-                attention_count: 0,
-                last_updated_at: Some(snapshot.generated_at.clone()),
-                last_error: Some(err),
-            });
-            snapshot
-        }
-    }
+    let mut reader = LocalSqliteReader::default();
+    reader.read_local_snapshot(override_dir)
 }
 
+#[allow(dead_code)]
 pub fn read_from_sqlite_path(db_path: &Path, server_online: bool) -> Result<MonitorSnapshot, String> {
     let conn = Connection::open_with_flags(
         db_path,
@@ -117,7 +433,17 @@ pub fn read_from_sqlite_path(db_path: &Path, server_online: bool) -> Result<Moni
 }
 
 pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<MonitorSnapshot, String> {
-    let now = Utc::now();
+    let schema = SchemaFlags::inspect(conn);
+    let (snapshot, _) = read_from_connection_with_schema(conn, server_online, Utc::now(), &schema)?;
+    Ok(snapshot)
+}
+
+fn read_from_connection_with_schema(
+    conn: &Connection,
+    server_online: bool,
+    now: DateTime<Utc>,
+    schema: &SchemaFlags,
+) -> Result<(MonitorSnapshot, Vec<DateTime<Utc>>), String> {
     let mut snapshot = MonitorSnapshot {
         generated_at: now.to_rfc3339(),
         server_online,
@@ -126,8 +452,8 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
 
     // Pending runtime requests (approvals / user input) grouped by thread_id
     let mut pending_by_thread: HashMap<String, (usize, Option<String>)> = HashMap::new();
-    if table_exists(conn, "orchestration_v2_projection_runtime_requests") {
-        if let Ok(mut stmt) = conn.prepare(
+    if schema.has_runtime_requests {
+        if let Ok(mut stmt) = conn.prepare_cached(
             "SELECT thread_id, kind FROM orchestration_v2_projection_runtime_requests
              WHERE status NOT IN ('resolved', 'cancelled', 'expired', 'completed', 'rejected')
                AND resolved_at IS NULL",
@@ -152,9 +478,9 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
     // Active subagents grouped by parent thread_id
     let mut active_subagents_by_thread: HashMap<String, usize> = HashMap::new();
     let mut total_active_subagents = 0usize;
-    if table_exists(conn, "orchestration_v2_projection_subagents") {
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT thread_id, status FROM orchestration_v2_projection_subagents
+    if schema.has_subagents {
+        if let Ok(mut stmt) = conn.prepare_cached(
+            "SELECT thread_id FROM orchestration_v2_projection_subagents
              WHERE completed_at IS NULL
                AND lower(status) IN ('running', 'working', 'starting', 'queued', 'preparing', 'active')",
         ) {
@@ -169,30 +495,21 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
 
     // Active workflow runs
     let mut workflow_active_count = 0usize;
-    if table_exists(conn, "workflow_runs") {
-        if let Ok(count) = conn.query_row(
+    if schema.has_workflow_runs {
+        if let Ok(mut stmt) = conn.prepare_cached(
             "SELECT COUNT(*) FROM workflow_runs
              WHERE ended_at IS NULL AND lower(status) IN ('running', 'waiting', 'starting', 'queued')",
-            [],
-            |r| r.get::<_, i64>(0),
         ) {
-            workflow_active_count = count.max(0) as usize;
+            if let Ok(count) = stmt.query_row([], |r| r.get::<_, i64>(0)) {
+                workflow_active_count = count.max(0) as usize;
+            }
         }
     }
 
-    // Latest run per thread + completed today / failed recent stats
-    struct RunInfo {
-        run_id: String,
-        status: String,
-        provider: Option<String>,
-        model: Option<String>,
-        requested_at: Option<String>,
-        ordinal: i64,
-    }
-    let mut latest_run_by_thread: HashMap<String, RunInfo> = HashMap::new();
+    // Completed today & failed recent stats in a single pass over runs
     let mut completed_today_count = 0usize;
     let mut failed_recent_count = 0usize;
-    let local_midnight = Local::now()
+    let day_start = Local::now()
         .date_naive()
         .and_hms_opt(0, 0, 0)
         .and_then(|naive| Local.from_local_datetime(&naive).earliest())
@@ -203,103 +520,152 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
                 .map(|dt| DateTime::<Utc>::from_naive_utc_and_offset(dt, Utc).to_rfc3339())
                 .unwrap_or_default()
         });
-    let day_start = local_midnight;
     let recent_cutoff = (now - Duration::hours(24)).to_rfc3339();
 
-    if table_exists(conn, "orchestration_v2_projection_runs") {
-        if let Ok(c) = conn.query_row(
-            "SELECT COUNT(*) FROM orchestration_v2_projection_runs
-             WHERE status = 'completed' AND completed_at >= ?1",
-            [&day_start],
-            |r| r.get::<_, i64>(0),
+    if schema.has_runs {
+        if let Ok(mut stmt) = conn.prepare_cached(
+            "SELECT
+               COALESCE(SUM(CASE WHEN status = 'completed' AND completed_at >= ?1 THEN 1 ELSE 0 END), 0),
+               COALESCE(SUM(CASE WHEN status = 'failed' AND COALESCE(completed_at, requested_at) >= ?2 THEN 1 ELSE 0 END), 0)
+             FROM orchestration_v2_projection_runs",
         ) {
-            completed_today_count = c.max(0) as usize;
-        }
-        if let Ok(c) = conn.query_row(
-            "SELECT COUNT(*) FROM orchestration_v2_projection_runs
-             WHERE status = 'failed' AND COALESCE(completed_at, requested_at) >= ?1",
-            [&recent_cutoff],
-            |r| r.get::<_, i64>(0),
-        ) {
-            failed_recent_count = c.max(0) as usize;
-        }
-
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT r.thread_id, r.run_id, r.status, r.provider, r.requested_at, r.ordinal, r.payload_json
-             FROM orchestration_v2_projection_runs r
-             INNER JOIN (
-               SELECT thread_id, MAX(ordinal) AS max_ord
-               FROM orchestration_v2_projection_runs
-               GROUP BY thread_id
-             ) latest ON r.thread_id = latest.thread_id AND r.ordinal = latest.max_ord",
-        ) {
-            if let Ok(rows) = stmt.query_map([], |row| {
-                let payload_str: Option<String> = row.get(6)?;
-                let model = payload_str.as_deref().and_then(extract_model_from_json);
-                Ok((
-                    row.get::<_, String>(0)?,
-                    RunInfo {
-                        run_id: row.get(1)?,
-                        status: row.get(2)?,
-                        provider: row.get(3)?,
-                        model,
-                        requested_at: row.get(4)?,
-                        ordinal: row.get(5)?,
-                    },
-                ))
-            }) {
-                for (tid, info) in rows.flatten() {
-                    let replace = match latest_run_by_thread.get(&tid) {
-                        Some(existing) => info.ordinal >= existing.ordinal,
-                        None => true,
-                    };
-                    if replace {
-                        latest_run_by_thread.insert(tid, info);
-                    }
-                }
+            if let Ok((comp, fail)) =
+                stmt.query_row([&day_start, &recent_cutoff], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+                })
+            {
+                completed_today_count = comp.max(0) as usize;
+                failed_recent_count = fail.max(0) as usize;
             }
         }
     }
 
-    // Threads joined with projects (always prioritize active/waiting runs so they can never be truncated by LIMIT)
+    // Top 40 threads joined with projects and ONLY those threads' latest run
+    // (uses partial recovery index for active threads + active_shell_idx for recent threads).
     let mut threads: Vec<ThreadSummary> = Vec::new();
-    if table_exists(conn, "orchestration_v2_projection_threads") {
-        let has_projects = table_exists(conn, "projection_projects");
-        let has_runs = table_exists(conn, "orchestration_v2_projection_runs");
-        let active_order = if has_runs {
-            "CASE WHEN EXISTS (
-               SELECT 1 FROM orchestration_v2_projection_runs r
-               WHERE r.thread_id = t.thread_id
-                 AND r.status IN ('running', 'starting', 'preparing', 'queued', 'waiting')
-                 AND r.ordinal = (SELECT MAX(r2.ordinal) FROM orchestration_v2_projection_runs r2 WHERE r2.thread_id = t.thread_id)
-             ) THEN 0 ELSE 1 END, "
-        } else {
-            ""
-        };
-        let sql = if has_projects {
-            format!(
+    if schema.has_threads {
+        let sql = match (schema.has_runs, schema.has_projects) {
+            (true, true) => {
+                "WITH top_threads AS (
+                   SELECT t.thread_id, 0 AS active_rank, t.updated_at
+                   FROM orchestration_v2_projection_threads t
+                   WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
+                     AND t.thread_id NOT LIKE 'thread:subagent:%'
+                     AND t.thread_id IN (
+                       SELECT DISTINCT r.thread_id
+                       FROM orchestration_v2_projection_runs r
+                       WHERE r.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+                         AND r.ordinal = (
+                           SELECT MAX(r2.ordinal)
+                           FROM orchestration_v2_projection_runs r2
+                           WHERE r2.thread_id = r.thread_id
+                         )
+                     )
+                   UNION ALL
+                   SELECT thread_id, 1 AS active_rank, updated_at
+                   FROM (
+                     SELECT thread_id, updated_at
+                     FROM orchestration_v2_projection_threads
+                     WHERE deleted_at IS NULL AND archived_at IS NULL
+                       AND thread_id NOT LIKE 'thread:subagent:%'
+                     ORDER BY updated_at DESC
+                     LIMIT 40
+                   )
+                 ),
+                 dedup AS (
+                   SELECT thread_id, MIN(active_rank) AS active_rank, MAX(updated_at) AS updated_at
+                   FROM top_threads
+                   GROUP BY thread_id
+                   ORDER BY active_rank, updated_at DESC
+                   LIMIT 40
+                 )
+                 SELECT t.thread_id, t.project_id, COALESCE(p.title, 'Workspace'), p.workspace_root,
+                        t.title, t.default_provider, t.updated_at, t.payload_json,
+                        r.run_id, r.status, r.provider, r.requested_at, r.payload_json
+                 FROM dedup d
+                 INNER JOIN orchestration_v2_projection_threads t ON t.thread_id = d.thread_id
+                 LEFT JOIN projection_projects p ON p.project_id = t.project_id
+                 LEFT JOIN orchestration_v2_projection_runs r
+                   ON r.thread_id = t.thread_id
+                  AND r.ordinal = (
+                    SELECT MAX(r2.ordinal)
+                    FROM orchestration_v2_projection_runs r2
+                    WHERE r2.thread_id = t.thread_id
+                  )
+                 ORDER BY d.active_rank, d.updated_at DESC"
+            }
+            (true, false) => {
+                "WITH top_threads AS (
+                   SELECT t.thread_id, 0 AS active_rank, t.updated_at
+                   FROM orchestration_v2_projection_threads t
+                   WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
+                     AND t.thread_id NOT LIKE 'thread:subagent:%'
+                     AND t.thread_id IN (
+                       SELECT DISTINCT r.thread_id
+                       FROM orchestration_v2_projection_runs r
+                       WHERE r.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+                         AND r.ordinal = (
+                           SELECT MAX(r2.ordinal)
+                           FROM orchestration_v2_projection_runs r2
+                           WHERE r2.thread_id = r.thread_id
+                         )
+                     )
+                   UNION ALL
+                   SELECT thread_id, 1 AS active_rank, updated_at
+                   FROM (
+                     SELECT thread_id, updated_at
+                     FROM orchestration_v2_projection_threads
+                     WHERE deleted_at IS NULL AND archived_at IS NULL
+                       AND thread_id NOT LIKE 'thread:subagent:%'
+                     ORDER BY updated_at DESC
+                     LIMIT 40
+                   )
+                 ),
+                 dedup AS (
+                   SELECT thread_id, MIN(active_rank) AS active_rank, MAX(updated_at) AS updated_at
+                   FROM top_threads
+                   GROUP BY thread_id
+                   ORDER BY active_rank, updated_at DESC
+                   LIMIT 40
+                 )
+                 SELECT t.thread_id, t.project_id, 'Workspace', NULL,
+                        t.title, t.default_provider, t.updated_at, t.payload_json,
+                        r.run_id, r.status, r.provider, r.requested_at, r.payload_json
+                 FROM dedup d
+                 INNER JOIN orchestration_v2_projection_threads t ON t.thread_id = d.thread_id
+                 LEFT JOIN orchestration_v2_projection_runs r
+                   ON r.thread_id = t.thread_id
+                  AND r.ordinal = (
+                    SELECT MAX(r2.ordinal)
+                    FROM orchestration_v2_projection_runs r2
+                    WHERE r2.thread_id = t.thread_id
+                  )
+                 ORDER BY d.active_rank, d.updated_at DESC"
+            }
+            (false, true) => {
                 "SELECT t.thread_id, t.project_id, COALESCE(p.title, 'Workspace'), p.workspace_root,
-                        t.title, t.default_provider, t.updated_at, t.payload_json
+                        t.title, t.default_provider, t.updated_at, t.payload_json,
+                        NULL, NULL, NULL, NULL, NULL
                  FROM orchestration_v2_projection_threads t
                  LEFT JOIN projection_projects p ON p.project_id = t.project_id
                  WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
                    AND t.thread_id NOT LIKE 'thread:subagent:%'
-                 ORDER BY {active_order}t.updated_at DESC
+                 ORDER BY t.updated_at DESC
                  LIMIT 40"
-            )
-        } else {
-            format!(
+            }
+            (false, false) => {
                 "SELECT t.thread_id, t.project_id, 'Workspace', NULL,
-                        t.title, t.default_provider, t.updated_at, t.payload_json
+                        t.title, t.default_provider, t.updated_at, t.payload_json,
+                        NULL, NULL, NULL, NULL, NULL
                  FROM orchestration_v2_projection_threads t
                  WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
                    AND t.thread_id NOT LIKE 'thread:subagent:%'
-                 ORDER BY {active_order}t.updated_at DESC
+                 ORDER BY t.updated_at DESC
                  LIMIT 40"
-            )
+            }
         };
 
-        if let Ok(mut stmt) = conn.prepare(&sql) {
+        if let Ok(mut stmt) = conn.prepare_cached(sql) {
             if let Ok(rows) = stmt.query_map([], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -310,6 +676,11 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
                     row.get::<_, Option<String>>(5)?,
                     row.get::<_, String>(6)?,
                     row.get::<_, Option<String>>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, Option<String>>(10)?,
+                    row.get::<_, Option<String>>(11)?,
+                    row.get::<_, Option<String>>(12)?,
                 ))
             }) {
                 for (
@@ -320,18 +691,35 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
                     title,
                     default_provider,
                     updated_at,
-                    payload_json,
+                    thread_payload_json,
+                    run_id,
+                    run_status,
+                    run_provider,
+                    run_requested_at,
+                    run_payload_json,
                 ) in rows.flatten()
                 {
+                    let parsed_thread = thread_payload_json
+                        .as_deref()
+                        .and_then(|raw| serde_json::from_str::<ThreadPayload>(raw).ok())
+                        .unwrap_or_default();
                     let is_subagent_thread = thread_id.starts_with("thread:subagent:")
-                        || payload_json
-                            .as_deref()
-                            .map(is_subagent_payload)
+                        || parsed_thread
+                            .lineage
+                            .as_ref()
+                            .and_then(|l| l.relationship_to_parent.as_deref())
+                            .map(|rel| {
+                                matches!(rel.to_ascii_lowercase().as_str(), "subagent" | "delegate")
+                            })
                             .unwrap_or(false);
-                    let branch = payload_json.as_deref().and_then(extract_branch_from_json);
-                    let thread_model = payload_json.as_deref().and_then(extract_model_from_json);
+                    let branch = parsed_thread.branch;
+                    let thread_model = parsed_thread.model_selection.and_then(|ms| ms.model);
+                    let run_model = run_payload_json
+                        .as_deref()
+                        .and_then(|raw| serde_json::from_str::<RunPayload>(raw).ok())
+                        .and_then(|rp| rp.model_selection)
+                        .and_then(|ms| ms.model);
 
-                    let run = latest_run_by_thread.get(&thread_id);
                     let (pending_count, pending_kind) = pending_by_thread
                         .get(&thread_id)
                         .cloned()
@@ -341,10 +729,9 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
                         .copied()
                         .unwrap_or(0);
 
-                    let raw_status = run
-                        .map(|r| r.status.as_str())
-                        .unwrap_or("idle");
-                    let normalized_status = normalize_status(raw_status, pending_count, server_online);
+                    let raw_status = run_status.as_deref().unwrap_or("idle");
+                    let normalized_status =
+                        normalize_status(raw_status, pending_count, server_online);
 
                     threads.push(ThreadSummary {
                         thread_id,
@@ -356,13 +743,11 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
                         environment_id: "local".to_string(),
                         environment_label: "Local".to_string(),
                         is_remote: false,
-                        provider: run
-                            .and_then(|r| r.provider.clone())
-                            .or(default_provider),
-                        model: run.and_then(|r| r.model.clone()).or(thread_model),
+                        provider: run_provider.or(default_provider),
+                        model: run_model.or(thread_model),
                         branch,
-                        active_run_id: run.map(|r| r.run_id.clone()),
-                        started_at: run.and_then(|r| r.requested_at.clone()),
+                        active_run_id: run_id,
+                        started_at: run_requested_at,
                         updated_at,
                         pending_request_count: pending_count,
                         pending_request_kind: pending_kind,
@@ -382,7 +767,8 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
     });
 
     // Activity sparkline: 30 buckets * 5 seconds = 150 seconds sliding window
-    let (activity_series, events_per_minute) = read_activity_sparkline(conn, now);
+    let sparkline_ts = read_activity_timestamps(conn, now, schema);
+    let (activity_series, events_per_minute) = bucket_activity_timestamps(&sparkline_ts, now);
 
     let working_count = threads
         .iter()
@@ -404,9 +790,8 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
         last_error: None,
     }];
 
-    if table_exists(conn, "peer_environment_links") {
-        let has_expires_at = column_exists(conn, "peer_environment_links", "expires_at");
-        let peer_sql = if has_expires_at {
+    if schema.has_peer_links {
+        let peer_sql = if schema.peer_links_has_expires_at {
             "SELECT environment_id, label, urls_json, last_reached_at, last_error, expires_at
              FROM peer_environment_links
              ORDER BY linked_at DESC"
@@ -415,7 +800,7 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
              FROM peer_environment_links
              ORDER BY linked_at DESC"
         };
-        if let Ok(mut stmt) = conn.prepare(peer_sql) {
+        if let Ok(mut stmt) = conn.prepare_cached(peer_sql) {
             if let Ok(rows) = stmt.query_map([], |row| {
                 let urls_raw: Option<String> = row.get(2)?;
                 let first_url = urls_raw
@@ -470,21 +855,44 @@ pub fn read_from_connection(conn: &Connection, server_online: bool) -> Result<Mo
     snapshot.environments = environments;
     snapshot.activity_series = activity_series;
     snapshot.events_per_minute = events_per_minute;
-    Ok(snapshot)
+    Ok((snapshot, sparkline_ts))
 }
 
-fn read_activity_sparkline(conn: &Connection, now: DateTime<Utc>) -> (Vec<u32>, u32) {
-    const BUCKETS: usize = 30;
-    const BUCKET_SECS: i64 = 5;
-    let mut series = vec![0u32; BUCKETS];
-    let mut last_minute = 0u32;
-
-    if !table_exists(conn, "orchestration_v2_projection_turn_items") {
-        return (series, 0);
+fn read_activity_timestamps(
+    conn: &Connection,
+    now: DateTime<Utc>,
+    schema: &SchemaFlags,
+) -> Vec<DateTime<Utc>> {
+    if !schema.has_turn_items {
+        return Vec::new();
     }
 
-    let window_start = (now - Duration::seconds((BUCKETS as i64) * BUCKET_SECS)).to_rfc3339();
-    if let Ok(mut stmt) = conn.prepare(
+    let window_start = (now - Duration::seconds(SPARKLINE_WINDOW_SECS)).to_rfc3339();
+    let mut timestamps = Vec::new();
+
+    // Drive from `orchestration_v2_projection_threads` via CROSS JOIN so SQLite probes the
+    // indexed `(thread_id, ...)` B-tree on `turn_items` instead of full-scanning 50+ MB of
+    // inline `payload_json` blobs on every poll tick.
+    if schema.has_threads && schema.has_turn_items_thread_id {
+        if let Ok(mut stmt) = conn.prepare_cached(
+            "SELECT ti.updated_at
+             FROM orchestration_v2_projection_threads t
+             CROSS JOIN orchestration_v2_projection_turn_items ti
+             WHERE t.updated_at >= ?1
+               AND ti.thread_id = t.thread_id
+               AND ti.updated_at >= ?1
+             ORDER BY ti.updated_at DESC
+             LIMIT 600",
+        ) {
+            if let Ok(rows) = stmt.query_map([&window_start], |row| row.get::<_, String>(0)) {
+                for ts_str in rows.flatten() {
+                    if let Ok(dt) = DateTime::parse_from_rfc3339(&ts_str) {
+                        timestamps.push(dt.with_timezone(&Utc));
+                    }
+                }
+            }
+        }
+    } else if let Ok(mut stmt) = conn.prepare_cached(
         "SELECT updated_at FROM orchestration_v2_projection_turn_items
          WHERE updated_at >= ?1
          ORDER BY updated_at DESC
@@ -493,18 +901,32 @@ fn read_activity_sparkline(conn: &Connection, now: DateTime<Utc>) -> (Vec<u32>, 
         if let Ok(rows) = stmt.query_map([&window_start], |row| row.get::<_, String>(0)) {
             for ts_str in rows.flatten() {
                 if let Ok(dt) = DateTime::parse_from_rfc3339(&ts_str) {
-                    let age_secs = (now - dt.with_timezone(&Utc)).num_seconds();
-                    if age_secs >= 0 {
-                        if age_secs < 60 {
-                            last_minute += 1;
-                        }
-                        let bucket_from_right = (age_secs / BUCKET_SECS) as usize;
-                        if bucket_from_right < BUCKETS {
-                            let idx = BUCKETS - 1 - bucket_from_right;
-                            series[idx] = series[idx].saturating_add(1);
-                        }
-                    }
+                    timestamps.push(dt.with_timezone(&Utc));
                 }
+            }
+        }
+    }
+
+    timestamps
+}
+
+fn bucket_activity_timestamps(
+    timestamps: &[DateTime<Utc>],
+    now: DateTime<Utc>,
+) -> (Vec<u32>, u32) {
+    let mut series = vec![0u32; SPARKLINE_BUCKETS];
+    let mut last_minute = 0u32;
+
+    for dt in timestamps {
+        let age_secs = (now - *dt).num_seconds();
+        if age_secs >= 0 {
+            if age_secs < 60 {
+                last_minute += 1;
+            }
+            let bucket_from_right = (age_secs / SPARKLINE_BUCKET_SECS) as usize;
+            if bucket_from_right < SPARKLINE_BUCKETS {
+                let idx = SPARKLINE_BUCKETS - 1 - bucket_from_right;
+                series[idx] = series[idx].saturating_add(1);
             }
         }
     }
@@ -571,28 +993,14 @@ fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
     found
 }
 
-fn extract_model_from_json(raw: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
-    v.get("modelSelection")
-        .and_then(|ms| ms.get("model"))
-        .and_then(|m| m.as_str())
-        .map(ToOwned::to_owned)
-}
-
-fn extract_branch_from_json(raw: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(raw).ok()?;
-    v.get("branch").and_then(|b| b.as_str()).map(ToOwned::to_owned)
-}
-
 /// Only classify a thread as a subagent if `lineage.relationshipToParent` is `"subagent"` or `"delegate"`.
 /// Forked user threads / side-chats (`relationshipToParent: "fork"`) have a `parentThreadId` too and MUST NOT be hidden!
+#[cfg(test)]
 fn is_subagent_payload(raw: &str) -> bool {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return false;
-    };
-    v.get("lineage")
-        .and_then(|l| l.get("relationshipToParent"))
-        .and_then(|r| r.as_str())
+    serde_json::from_str::<ThreadPayload>(raw)
+        .ok()
+        .and_then(|p| p.lineage)
+        .and_then(|l| l.relationship_to_parent)
         .map(|rel| matches!(rel.to_ascii_lowercase().as_str(), "subagent" | "delegate"))
         .unwrap_or(false)
 }

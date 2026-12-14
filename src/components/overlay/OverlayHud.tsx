@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { HudRow } from "./HudRow";
 import { HudPill } from "./HudPill";
 import { OverlayDragHandle } from "./OverlayDragHandle";
 import { ActivitySparkline, LimitBar, LimitRing, ProgressBar, ProgressRing } from "./MicroGauges";
@@ -129,6 +130,7 @@ interface QuotaValueMorphProps {
   label: string;
   percentText: string;
   showPercent: boolean;
+  stableWidth: boolean;
   fontSize: number;
   fontFamily: string;
   labelColor: string;
@@ -141,6 +143,7 @@ const QuotaValueMorph: React.FC<QuotaValueMorphProps> = ({
   label,
   percentText,
   showPercent,
+  stableWidth,
   fontSize,
   fontFamily,
   labelColor,
@@ -152,6 +155,7 @@ const QuotaValueMorph: React.FC<QuotaValueMorphProps> = ({
   const [widths, setWidths] = useState<{ labelW: number; percentW: number } | null>(null);
 
   useLayoutEffect(() => {
+    if (stableWidth) return;
     const labelEl = labelRef.current;
     const percentEl = percentRef.current;
     if (!labelEl || !percentEl) return;
@@ -165,15 +169,16 @@ const QuotaValueMorph: React.FC<QuotaValueMorphProps> = ({
       );
       onMeasureDelta?.(providerId, Math.max(0, percentW - labelW));
     }
-  }, [providerId, label, percentText, fontSize, fontFamily, onMeasureDelta]);
+  }, [providerId, label, percentText, fontSize, fontFamily, onMeasureDelta, stableWidth]);
 
-  const targetWidth = widths ? (showPercent ? widths.percentW : widths.labelW) : undefined;
+  const targetWidth = !stableWidth && widths ? (showPercent ? widths.percentW : widths.labelW) : undefined;
   const revealedAttr = showPercent ? "true" : "false";
 
   return (
     <span
       className="quota-morph-slot tabular-nums leading-none text-left"
       data-revealed={revealedAttr}
+      data-stable={stableWidth || undefined}
       style={{
         fontSize,
         fontFamily,
@@ -294,7 +299,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const [tickerPaused, setTickerPaused] = useState(false);
   const [limitWindowIds, setLimitWindowIds] = useState<Record<string, string>>({});
   const [limitsRevealActive, setLimitsRevealActive] = useState(false);
-  const [popoverTab, setPopoverTab] = useState<PopoverTab>("all");
+  const [popoverTab, setPopoverTab] = useState<PopoverTab | "more">("all");
   const limitsZoneRef = useRef<HTMLDivElement>(null);
   const limitsHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const limitExpandDeltasRef = useRef<Map<string, number>>(new Map());
@@ -358,6 +363,10 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const isTaskbar = settings.placementMode === "taskbar";
   const isEssential = settings.hudPreset === "essential";
   const autoFit = isTaskbar && settings.taskbarAutoFit;
+  useEffect(() => {
+    if (!autoFit && popoverOpen && popoverTab === "more") onPopoverOpenChange(false);
+  }, [autoFit, popoverOpen, popoverTab, onPopoverOpenChange]);
+
   const availTaskbarWidth = taskbarMetrics?.availableWidth ?? 320;
   const tightTaskbar = autoFit && availTaskbarWidth < 360;
 
@@ -373,15 +382,13 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const keepIdle = isTaskbar && settings.taskbarKeepVisibleWhenIdle && isIdle && !previewMode;
   const collapseMetrics = autoFit && isIdle && !previewMode && !keepIdle;
 
-  // WAIT is off by default; when toggled on, tight taskbar auto-hides it at 0
-  const showWaitPill =
-    settings.showAttentionPill && (!tightTaskbar || snapshot.attentionCount > 0);
+  const showWaitPill = settings.showAttentionPill ||
+    (autoFit && snapshot.attentionCount > 0 && !settings.showWorkingPill && !settings.showTickerPill);
   const showNowPill =
     settings.showTickerPill && !(autoFit && isIdle && !previewMode);
   const showActPill =
     settings.showSparklinePill &&
-    !isEssential &&
-    !tightTaskbar &&
+    (!isEssential || autoFit) &&
     !collapseMetrics;
 
   const providerLimits = snapshot.providerLimits ?? [];
@@ -390,7 +397,6 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const showLimitsPill =
     settings.showProviderLimits &&
     providerLimits.length > 0 &&
-    !tightTaskbar &&
     !collapseMetrics;
 
   const isMacDocked = isTaskbar && platform === "macos";
@@ -446,7 +452,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const waitingText = dark ? "#facc15" : "#b45309";
   const offlineRed = dark ? "#ef4444" : "#dc2626";
 
-  const openPopoverTab = (tab: PopoverTab) => {
+  const openPopoverTab = (tab: PopoverTab | "more") => {
     if (settings.clickThroughLocked && !previewMode) return;
     if (popoverOpen && popoverTab === tab) {
       onPopoverOpenChange(false);
@@ -501,7 +507,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const handleCapsuleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!showLimitsPill) return;
     const zone = limitsZoneRef.current;
-    if (!zone) return;
+    if (!zone || getComputedStyle(zone).visibility === "hidden") return;
     const rect = zone.getBoundingClientRect();
     const proximityPx = 24;
     const dx =
@@ -595,7 +601,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   useLayoutEffect(() => {
     const report = () => {
       if (!onLimitsMorphStateChange) return;
-      if (!showLimitsPill) {
+      if (!showLimitsPill || autoFit) {
         onLimitsMorphStateChange({ active: false, headroomPx: 0 });
         return;
       }
@@ -609,7 +615,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     };
     morphReportRef.current = report;
     report();
-  }, [limitsRevealActive, showLimitsPill, visibleProviderIdsKey, onLimitsMorphStateChange]);
+  }, [autoFit, limitsRevealActive, showLimitsPill, visibleProviderIdsKey, onLimitsMorphStateChange]);
 
   const activeWindowIndex = (provider: ProviderLimitSummary) =>
     Math.max(0, provider.windows.findIndex((window) => window.id === limitWindowIds[provider.id]));
@@ -619,7 +625,14 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   });
 
   const hudPills = (
-    <div
+    <HudRow
+      dock={autoFit ? {
+        right: alignRight,
+        upward: expandUpward,
+        pending: snapshot.attentionCount > 0 || waitingThreadCount > 0,
+        open: popoverOpen && popoverTab === "more",
+        toggle: () => openPopoverTab("more"),
+      } : undefined}
       onMouseMove={handleCapsuleMouseMove}
       onMouseLeave={releaseLimitsReveal}
       className={cn(
@@ -643,6 +656,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       {showIdleButton && (
         <button
           type="button"
+          key="idle"
           className="pressable h-6 min-w-10 rounded-full px-2 text-xs font-semibold"
           title="Peek · Open threads"
           onClick={handlePillClick}
@@ -653,6 +667,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       {/* RUN — Working Threads with Meaningful Per-Thread Segmented Gauge */}
       {settings.showWorkingPill && (
         <HudPill
+          key="run"
           label="RUN"
           horizontal={isHorizontal}
           compact={compact}
@@ -711,6 +726,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       {/* WAIT — Optional Pending Approvals / User Input (off by default) */}
       {showWaitPill && (
         <HudPill
+          key="wait"
           label="WAIT"
           horizontal={isHorizontal}
           compact={compact}
@@ -750,6 +766,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       {/* NOW — Smooth Rotating Active Thread Carousel + Optional Horizontal Scroll */}
       {showNowPill && (
         <HudPill
+          key="now"
           shrink={autoFit}
           label={currentIsWaiting ? "INPUT" : "NOW"}
           horizontal={isHorizontal}
@@ -853,6 +870,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
 
       {showLimitsPill && (
         <div
+          key="limits"
           ref={limitsZoneRef}
           onMouseEnter={() => engageLimitsReveal({ directHover: true })}
           className={cn("flex shrink-0", !isHorizontal && "w-full")}
@@ -948,6 +966,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                     label={activeWin.label}
                     percentText={formatQuotaPercent(percent)}
                     showPercent={showPercent}
+                    stableWidth={autoFit}
                     fontSize={Math.max(9, valueSize - 3)}
                     fontFamily={pillFontFamily}
                     labelColor={textMuted}
@@ -971,6 +990,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       {/* ACT — Live 2.5-Minute Agent Action Cadence + Actions/Min */}
       {showActPill && (
         <HudPill
+          key="act"
           label="ACT"
           horizontal={isHorizontal}
           compact={compact}
@@ -1012,6 +1032,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       {/* VM — Clean Dot-Per-VM Indicator (Green=Connected, Teal Pulse=Running, Yellow=Issue, Red=Error) */}
       {showVmPill && (
         <HudPill
+          key="vm"
           label="VM"
           horizontal={isHorizontal}
           compact={compact}
@@ -1039,7 +1060,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           </div>
         </HudPill>
       )}
-    </div>
+    </HudRow>
   );
 
   const hudCapsule = showDragHandle ? (
@@ -1077,7 +1098,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         expandUpward ? "justify-end" : "justify-start",
       )}
     >
-      {popoverOpen && expandUpward && (
+      {popoverOpen && popoverTab !== "more" && expandUpward && (
         <ThreadPopover
           snapshot={snapshot}
           settings={settings}
@@ -1092,7 +1113,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
 
       {hudCapsule}
 
-      {popoverOpen && !expandUpward && (
+      {popoverOpen && popoverTab !== "more" && !expandUpward && (
         <ThreadPopover
           snapshot={snapshot}
           settings={settings}

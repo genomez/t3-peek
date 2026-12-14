@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { HudPill } from "./HudPill";
-import { OverlayDragHandle } from "./OverlayDragHandle";
+import { OverlayDragHandle, useOverlayDrag } from "./OverlayDragHandle";
 import { ActivitySparkline, LimitBar, LimitRing, ProgressBar, ProgressRing } from "./MicroGauges";
 import { ThreadPopover, type PopoverTab } from "./ThreadPopover";
 import {
@@ -564,6 +564,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       : "none";
 
   const showDragHandle = !previewMode && !isTaskbar && isTauriRuntime();
+  const dragDisabled = !showDragHandle || popoverOpen || settings.clickThroughLocked;
+  const overlayDrag = useOverlayDrag({ disabled: dragDisabled });
   const capsuleAppearance = {
     borderRadius: isHorizontal ? 9999 : 12,
     backgroundColor: outerBg,
@@ -1025,16 +1027,37 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   );
 
   const hudCapsule = showDragHandle ? (
-    <div className={cn("relative isolate flex", !isHorizontal && "flex-col")}>
+    <div
+      data-dragging={overlayDrag.dragging || undefined}
+      onPointerDown={(e) => {
+        const isGrip = (e.target as HTMLElement | null)?.closest("[data-drag-grip]") !== null;
+        overlayDrag.onPointerDown(e, isGrip ? 0 : 5);
+      }}
+      onPointerMove={overlayDrag.onPointerMove}
+      onPointerUp={overlayDrag.onPointerUp}
+      onPointerCancel={overlayDrag.onPointerCancel}
+      onLostPointerCapture={overlayDrag.onLostPointerCapture}
+      onClickCapture={overlayDrag.onClickCapture}
+      className={cn(
+        "group/hud relative isolate flex",
+        !isHorizontal && "flex-col",
+        overlayDrag.dragging && "cursor-grabbing",
+      )}
+    >
       <OverlayDragHandle
         horizontal={isHorizontal}
-        disabled={popoverOpen || settings.clickThroughLocked}
+        disabled={dragDisabled}
+        dragging={overlayDrag.dragging}
       />
       {hudPills}
       {/* Crossfade the two outlines while keeping their shared backdrop at the same brightness. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 isolate peer-hover/drag-grip:[--drag-reveal:1] peer-data-[dragging=true]/drag-grip:[--drag-reveal:1]"
+        className={cn(
+          "pointer-events-none absolute inset-0 -z-10 isolate",
+          !dragDisabled &&
+            "group-hover/hud:[--drag-reveal:1] group-data-[dragging=true]/hud:[--drag-reveal:1]",
+        )}
       >
         <div
           className={cn(

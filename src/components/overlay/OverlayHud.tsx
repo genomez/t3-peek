@@ -373,6 +373,9 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     snapshot.attentionCount === 0 &&
     activeThreads.length === 0;
 
+  const keepIdle = isTaskbar && settings.taskbarKeepVisibleWhenIdle && isIdle && !previewMode;
+  const collapseMetrics = autoFit && isIdle && !previewMode && !keepIdle;
+
   const showWaitPill = settings.showAttentionPill ||
     (autoFit && snapshot.attentionCount > 0 && !settings.showWorkingPill && !settings.showTickerPill);
   const showNowPill =
@@ -380,7 +383,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const showActPill =
     settings.showSparklinePill &&
     (!isEssential || autoFit) &&
-    !(autoFit && isIdle && !previewMode);
+    !collapseMetrics;
 
   const providerLimits = snapshot.providerLimits ?? [];
   const quotaMode = settings.providerQuotaMode;
@@ -388,7 +391,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const showLimitsPill =
     settings.showProviderLimits &&
     providerLimits.length > 0 &&
-    !(autoFit && isIdle && !previewMode);
+    !collapseMetrics;
 
   const isMacDocked = isTaskbar && platform === "macos";
   const expandUpward =
@@ -412,7 +415,9 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const showVmPill =
     settings.showRemoteBadge &&
     remoteEnvs.length > 0 &&
-    (!(autoFit && isIdle && !previewMode) || hasVmActivityOrIssue);
+    (!collapseMetrics || hasVmActivityOrIssue);
+  const showIdleButton = keepIdle && !settings.showWorkingPill && !showWaitPill &&
+    !showNowPill && !showActPill && !showLimitsPill && !showVmPill;
 
   const pillFontFamily =
     PILL_FONT_STACKS[settings.pillFont]?.family ?? PILL_FONT_STACKS.instrument.family;
@@ -642,6 +647,17 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
         fontFamily: pillFontFamily,
       }}
     >
+      {showIdleButton && (
+        <button
+          type="button"
+          key="idle"
+          className="pressable h-6 min-w-10 rounded-full px-2 text-xs font-semibold"
+          title="Peek · Open threads"
+          onClick={handlePillClick}
+        >
+          Peek
+        </button>
+      )}
       {/* RUN — Working Threads with Meaningful Per-Thread Segmented Gauge */}
       {settings.showWorkingPill && (
         <HudPill

@@ -71,6 +71,18 @@ export const StyleTab: React.FC = () => {
               }
             />
 
+            <SettingRow
+              label="Keep visible when idle"
+              hint="Keep available metrics or a small Peek button in the dock when no threads are active."
+              control={
+                <ToggleSwitch
+                  checked={settings.taskbarKeepVisibleWhenIdle}
+                  onCheckedChange={(v) => void updateSettings({ taskbarKeepVisibleWhenIdle: v })}
+                  ariaLabel="Keep visible when idle"
+                />
+              }
+            />
+
             <div className="px-4 py-3.5 space-y-4">
               <div className="flex items-center justify-between gap-4">
                 <span className="text-[13px] font-medium text-[#f4f4f5]">Taskbar slot</span>

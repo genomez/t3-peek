@@ -321,6 +321,8 @@ pub struct MonitorSettings {
     #[serde(default = "default_true")]
     pub taskbar_auto_fit: bool,
     #[serde(default)]
+    pub taskbar_keep_visible_when_idle: bool,
+    #[serde(default)]
     pub scroll_thread_title: bool,
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
@@ -374,6 +376,7 @@ impl Default for MonitorSettings {
             backdrop_blur: true,
             pill_shadow: true,
             taskbar_auto_fit: true,
+            taskbar_keep_visible_when_idle: false,
             scroll_thread_title: false,
             auto_check_updates: true,
             label_font_size: 11,

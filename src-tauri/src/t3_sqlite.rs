@@ -1179,4 +1179,99 @@ mod tests {
         assert!(!is_subagent_payload(fork_payload));
         assert!(is_subagent_payload(subagent_payload));
     }
+
+    #[test]
+    fn indexed_sparkline_and_persistent_reader_detect_writes() {
+        let tmp = std::env::temp_dir().join(format!(
+            "t3-peek-sqlite-reader-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let db_path = tmp.join("statev2.sqlite");
+        let writer = Connection::open(&db_path).unwrap();
+        let now = Utc::now().to_rfc3339();
+        let old = (Utc::now() - Duration::hours(2)).to_rfc3339();
+
+        writer
+            .execute_batch(
+                "
+                CREATE TABLE orchestration_v2_projection_threads (
+                    thread_id TEXT PRIMARY KEY,
+                    project_id TEXT,
+                    title TEXT,
+                    default_provider TEXT,
+                    updated_at TEXT,
+                    archived_at TEXT,
+                    deleted_at TEXT,
+                    payload_json TEXT
+                );
+                CREATE TABLE orchestration_v2_projection_runs (
+                    run_id TEXT PRIMARY KEY,
+                    thread_id TEXT,
+                    ordinal INTEGER,
+                    provider TEXT,
+                    status TEXT,
+                    requested_at TEXT,
+                    completed_at TEXT,
+                    payload_json TEXT
+                );
+                CREATE TABLE orchestration_v2_projection_turn_items (
+                    turn_item_id TEXT PRIMARY KEY,
+                    thread_id TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX idx_ti_thread ON orchestration_v2_projection_turn_items(thread_id);
+                ",
+            )
+            .unwrap();
+
+        writer
+            .execute(
+                "INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'p1', 'Active', 'antigravity', ?1, NULL, NULL, '{}')",
+                [&now],
+            )
+            .unwrap();
+        writer
+            .execute(
+                "INSERT INTO orchestration_v2_projection_threads VALUES ('t-old', 'p1', 'Old', 'antigravity', ?1, NULL, NULL, '{}')",
+                [&old],
+            )
+            .unwrap();
+        writer
+            .execute(
+                "INSERT INTO orchestration_v2_projection_turn_items VALUES ('i1', 't1', ?1), ('i2', 't-old', ?2)",
+                [&now, &old],
+            )
+            .unwrap();
+
+        let dir_str = tmp.to_string_lossy().to_string();
+        let mut reader = LocalSqliteReader::default();
+
+        // First read populates cache and uses indexed CROSS JOIN sparkline
+        let snap1 = reader.read_local_snapshot(Some(&dir_str));
+        assert_eq!(snap1.events_per_minute, 1);
+        assert_eq!(snap1.activity_series[29], 1);
+        assert_eq!(snap1.threads.len(), 2);
+
+        // Second read with no DB writes hits PRAGMA data_version fast path
+        let snap2 = reader.read_local_snapshot(Some(&dir_str));
+        assert!(snap1.same_content(&snap2));
+
+        // External write bumps PRAGMA data_version and is observed on next read
+        writer
+            .execute(
+                "INSERT INTO orchestration_v2_projection_turn_items VALUES ('i3', 't1', ?1)",
+                [&now],
+            )
+            .unwrap();
+        let snap3 = reader.read_local_snapshot(Some(&dir_str));
+        assert_eq!(snap3.events_per_minute, 2);
+        assert_eq!(snap3.activity_series[29], 2);
+
+        drop(reader);
+        drop(writer);
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

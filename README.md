@@ -71,6 +71,8 @@ Click any part of the HUD to open the **Threads** drawer and jump straight to an
 - **Quiet notifications:** Optional desktop banners and subtle chimes when a thread finishes, fails, or needs approval.
 - **Private & read-only:** Reads your local T3 Code data in read-only mode. Zero telemetry, zero accounts, zero cloud sync.
 
+Automatic SSH peer discovery is off by default, including when upgrading. With **Track linked peers** on, choose **Discover peers over SSH** in **Settings → Environments** to enable it. T3 Peek then attempts SSH logins to hosts listed in `~/.ssh/config` to match your linked T3 peers and read their thread status. Automatic connections require a trusted host key. VMs you add under **Cloud VMs (SSH)** have their own settings.
+
 <p align="center">
   <img src="docs/screenshots/settings-showcase.png" width="100%" alt="T3 Peek Settings window" />
 </p>

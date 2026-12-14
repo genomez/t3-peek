@@ -166,6 +166,7 @@ export interface MonitorSettings {
   pollingIntervalMs: number;
   t3DataDirOverride: string | null;
   includeLinkedEnvironments: boolean;
+  discoverLinkedPeersOverSsh: boolean;
   remoteVms: RemoteVmConfig[];
   alertOnComplete: boolean;
   alertOnFailure: boolean;
@@ -238,6 +239,7 @@ export const DEFAULT_SETTINGS: MonitorSettings = {
   pollingIntervalMs: 1000,
   t3DataDirOverride: null,
   includeLinkedEnvironments: true,
+  discoverLinkedPeersOverSsh: false,
   remoteVms: [],
   alertOnComplete: true,
   alertOnFailure: true,

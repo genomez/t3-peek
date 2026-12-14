@@ -154,6 +154,7 @@ pub(crate) fn ensure_shortcuts_registered(
 struct RemoteTelemetryState {
     linked_envs: Vec<types::EnvironmentSummary>,
     peer_ssh_bindings: HashMap<String, String>,
+    peer_ssh_cache: RemoteVmCache,
     remote_cache: RemoteVmCache,
 }
 
@@ -165,6 +166,11 @@ async fn remote_telemetry_loop(
     let mut last_linked_probe: Option<Instant> = None;
     let mut last_peer_ssh_discovery: Option<Instant> = None;
 
+    let peer_ssh_discovery_enabled = || {
+        app.try_state::<SettingsManager>()
+            .is_some_and(|m| m.peer_ssh_discovery_enabled())
+    };
+
     loop {
         let settings = app
             .try_state::<SettingsManager>()
@@ -172,6 +178,7 @@ async fn remote_telemetry_loop(
             .unwrap_or_default();
 
         // 1. Refresh linked T3 peer reachability via CLI every 20s (off the local poll loop)
+        let mut all_peers: HashMap<String, String> = HashMap::new();
         if settings.include_linked_environments {
             let should_refresh_cli = last_linked_probe
                 .map(|t| t.elapsed() >= Duration::from_secs(20))
@@ -186,8 +193,6 @@ async fn remote_telemetry_loop(
                 }
             }
 
-            // Collect union of linked peer IDs from local SQLite + CLI discovery
-            let mut all_peers: HashMap<String, String> = HashMap::new();
             if let Ok(guard) = local_peers.read() {
                 for (id, label) in guard.iter() {
                     all_peers.insert(id.clone(), label.clone());
@@ -200,7 +205,10 @@ async fn remote_telemetry_loop(
                         .or_insert_with(|| env.label.clone());
                 }
             }
+        }
 
+        // 2. Opt-in automatic SSH peer discovery & clearing when disabled
+        if settings.include_linked_environments && peer_ssh_discovery_enabled() {
             let peer_ids: Vec<String> = all_peers.keys().cloned().collect();
             let should_discover_ssh = !peer_ids.is_empty()
                 && last_peer_ssh_discovery
@@ -208,21 +216,33 @@ async fn remote_telemetry_loop(
                     .unwrap_or(true);
             if should_discover_ssh {
                 last_peer_ssh_discovery = Some(Instant::now());
-                let found = remote_vm::discover_peer_ssh_bindings(&peer_ids).await;
-                if !found.is_empty() {
+                let found = remote_vm::discover_peer_ssh_bindings(
+                    &peer_ids,
+                    &peer_ssh_discovery_enabled,
+                )
+                .await;
+                if !found.is_empty() && peer_ssh_discovery_enabled() {
                     if let Ok(mut guard) = shared.write() {
-                        for (pid, alias) in found {
-                            guard.peer_ssh_bindings.insert(pid, alias);
-                        }
+                        guard.peer_ssh_bindings.extend(found);
                     }
                 }
             }
+        } else {
+            last_peer_ssh_discovery = None;
+            if let Ok(mut guard) = shared.write() {
+                guard.peer_ssh_bindings.clear();
+                guard.peer_ssh_cache.entries.clear();
+            }
+        }
 
-            // Gather stale bound peers + enabled SSH VMs and poll them all concurrently
-            let mut poll_tasks: tokio::task::JoinSet<(String, remote_vm::CachedRemoteResult)> =
-                tokio::task::JoinSet::new();
+        // 3. Poll stale opt-in peer SSH targets + enabled manual SSH VMs concurrently
+        let mut peer_poll_tasks: tokio::task::JoinSet<(String, remote_vm::CachedRemoteResult)> =
+            tokio::task::JoinSet::new();
+        let mut vm_poll_tasks: tokio::task::JoinSet<(String, remote_vm::CachedRemoteResult)> =
+            tokio::task::JoinSet::new();
 
-            if let Ok(guard) = shared.read() {
+        if let Ok(guard) = shared.read() {
+            if settings.include_linked_environments && peer_ssh_discovery_enabled() {
                 for (peer_id, peer_label) in &all_peers {
                     let Some(ssh_alias) = guard.peer_ssh_bindings.get(peer_id) else {
                         continue;
@@ -234,81 +254,64 @@ async fn remote_telemetry_loop(
                     {
                         continue;
                     }
-                    let cache_key = format!("peer:{peer_id}");
                     let stale = guard
-                        .remote_cache
+                        .peer_ssh_cache
                         .entries
-                        .get(&cache_key)
+                        .get(peer_id)
                         .map(|c| c.fetched_at.elapsed() >= Duration::from_secs(4))
                         .unwrap_or(true);
                     if stale {
                         let pid = peer_id.clone();
                         let plabel = peer_label.clone();
                         let alias = ssh_alias.clone();
-                        poll_tasks.spawn(async move {
+                        peer_poll_tasks.spawn(async move {
                             let res =
                                 remote_vm::poll_linked_peer_via_ssh(&pid, &plabel, &alias).await;
-                            (cache_key, res)
-                        });
-                    }
-                }
-
-                for vm in settings.remote_vms.iter().filter(|v| v.enabled) {
-                    let poll_every = Duration::from_secs(vm.poll_interval_sec.clamp(3, 60));
-                    let stale = guard
-                        .remote_cache
-                        .entries
-                        .get(&vm.id)
-                        .map(|c| c.fetched_at.elapsed() >= poll_every)
-                        .unwrap_or(true);
-                    if stale {
-                        let vm_cfg = vm.clone();
-                        let key = vm.id.clone();
-                        poll_tasks.spawn(async move {
-                            let res = remote_vm::poll_remote_vm(&vm_cfg).await;
-                            (key, res)
+                            (pid, res)
                         });
                     }
                 }
             }
 
-            while let Some(joined) = poll_tasks.join_next().await {
-                if let Ok((key, res)) = joined {
-                    if let Ok(mut guard) = shared.write() {
-                        guard.remote_cache.entries.insert(key, res);
-                    }
+            for vm in settings.remote_vms.iter().filter(|v| v.enabled) {
+                let poll_every = Duration::from_secs(vm.poll_interval_sec.clamp(3, 60));
+                let stale = guard
+                    .remote_cache
+                    .entries
+                    .get(&vm.id)
+                    .map(|c| c.fetched_at.elapsed() >= poll_every)
+                    .unwrap_or(true);
+                if stale {
+                    let vm_cfg = vm.clone();
+                    let key = vm.id.clone();
+                    vm_poll_tasks.spawn(async move {
+                        let res = remote_vm::poll_remote_vm(&vm_cfg).await;
+                        (key, res)
+                    });
                 }
             }
-        } else {
-            // Even when linked environments are disabled, still poll manually configured SSH VMs concurrently
-            let mut poll_tasks: tokio::task::JoinSet<(String, remote_vm::CachedRemoteResult)> =
-                tokio::task::JoinSet::new();
+        }
 
-            if let Ok(guard) = shared.read() {
-                for vm in settings.remote_vms.iter().filter(|v| v.enabled) {
-                    let poll_every = Duration::from_secs(vm.poll_interval_sec.clamp(3, 60));
-                    let stale = guard
-                        .remote_cache
-                        .entries
-                        .get(&vm.id)
-                        .map(|c| c.fetched_at.elapsed() >= poll_every)
-                        .unwrap_or(true);
-                    if stale {
-                        let vm_cfg = vm.clone();
-                        let key = vm.id.clone();
-                        poll_tasks.spawn(async move {
-                            let res = remote_vm::poll_remote_vm(&vm_cfg).await;
-                            (key, res)
-                        });
-                    }
+        while let Some(joined) = peer_poll_tasks.join_next().await {
+            if !peer_ssh_discovery_enabled() {
+                peer_poll_tasks.abort_all();
+                if let Ok(mut guard) = shared.write() {
+                    guard.peer_ssh_bindings.clear();
+                    guard.peer_ssh_cache.entries.clear();
+                }
+                break;
+            }
+            if let Ok((peer_id, res)) = joined {
+                if let Ok(mut guard) = shared.write() {
+                    guard.peer_ssh_cache.entries.insert(peer_id, res);
                 }
             }
+        }
 
-            while let Some(joined) = poll_tasks.join_next().await {
-                if let Ok((key, res)) = joined {
-                    if let Ok(mut guard) = shared.write() {
-                        guard.remote_cache.entries.insert(key, res);
-                    }
+        while let Some(joined) = vm_poll_tasks.join_next().await {
+            if let Ok((key, res)) = joined {
+                if let Ok(mut guard) = shared.write() {
+                    guard.remote_cache.entries.insert(key, res);
                 }
             }
         }
@@ -414,47 +417,48 @@ async fn telemetry_loop(app: tauri::AppHandle) {
                     }
                 }
 
-                let bound_peers: Vec<(String, String)> = snapshot
-                    .environments
-                    .iter()
-                    .filter(|e| e.kind == "linked_peer")
-                    .filter_map(|e| {
-                        remote
-                            .peer_ssh_bindings
-                            .get(&e.id)
-                            .map(|alias| (e.id.clone(), alias.clone()))
-                    })
-                    .collect();
-
-                for (peer_id, ssh_alias) in bound_peers {
-                    if settings
-                        .remote_vms
+                if settings.discover_linked_peers_over_ssh {
+                    let bound_peers: Vec<(String, String)> = snapshot
+                        .environments
                         .iter()
-                        .any(|v| v.enabled && v.ssh_target.eq_ignore_ascii_case(&ssh_alias))
-                    {
-                        continue;
-                    }
-                    let cache_key = format!("peer:{peer_id}");
-                    if let Some(entry) = remote.remote_cache.entries.get(&cache_key) {
-                        if let Some(env_mut) =
-                            snapshot.environments.iter_mut().find(|e| e.id == peer_id)
+                        .filter(|e| e.kind == "linked_peer")
+                        .filter_map(|e| {
+                            remote
+                                .peer_ssh_bindings
+                                .get(&e.id)
+                                .map(|alias| (e.id.clone(), alias.clone()))
+                        })
+                        .collect();
+
+                    for (peer_id, ssh_alias) in bound_peers {
+                        if settings
+                            .remote_vms
+                            .iter()
+                            .any(|v| v.enabled && v.ssh_target.eq_ignore_ascii_case(&ssh_alias))
                         {
-                            env_mut.working_count = entry.env_summary.working_count;
-                            env_mut.attention_count = entry.env_summary.attention_count;
-                            env_mut.ssh_host = Some(ssh_alias);
-                            if entry.env_summary.status == "online" {
-                                env_mut.status = "online".to_string();
-                            }
-                            if entry.env_summary.last_updated_at.is_some() {
-                                env_mut.last_updated_at =
-                                    entry.env_summary.last_updated_at.clone();
-                            }
+                            continue;
                         }
-                        snapshot.working_count += entry.env_summary.working_count;
-                        snapshot.attention_count += entry.env_summary.attention_count;
-                        snapshot.subagent_active_count += entry.subagent_active_count;
-                        snapshot.workflow_active_count += entry.workflow_active_count;
-                        snapshot.threads.extend(entry.threads.clone());
+                        if let Some(entry) = remote.peer_ssh_cache.entries.get(&peer_id) {
+                            if let Some(env_mut) =
+                                snapshot.environments.iter_mut().find(|e| e.id == peer_id)
+                            {
+                                env_mut.working_count = entry.env_summary.working_count;
+                                env_mut.attention_count = entry.env_summary.attention_count;
+                                env_mut.ssh_host = Some(ssh_alias);
+                                if entry.env_summary.status == "online" {
+                                    env_mut.status = "online".to_string();
+                                }
+                                if entry.env_summary.last_updated_at.is_some() {
+                                    env_mut.last_updated_at =
+                                        entry.env_summary.last_updated_at.clone();
+                                }
+                            }
+                            snapshot.working_count += entry.env_summary.working_count;
+                            snapshot.attention_count += entry.env_summary.attention_count;
+                            snapshot.subagent_active_count += entry.subagent_active_count;
+                            snapshot.workflow_active_count += entry.workflow_active_count;
+                            snapshot.threads.extend(entry.threads.clone());
+                        }
                     }
                 }
             } else {

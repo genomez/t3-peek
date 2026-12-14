@@ -278,9 +278,16 @@ export async function fetchSettings(): Promise<MonitorSettings> {
   return invoke<MonitorSettings>("get_settings");
 }
 
-export async function saveSettingsIpc(settings: MonitorSettings): Promise<MonitorSettings> {
+export async function saveSettingsIpc(
+  settings: MonitorSettings,
+  resetFloatingOffset = false,
+): Promise<MonitorSettings> {
   if (!isTauriRuntime()) return settings;
-  return invoke<MonitorSettings>("save_settings", { settings });
+  return invoke<MonitorSettings>("save_settings", { settings, resetFloatingOffset });
+}
+
+export function dragOverlay(action: "start" | "move" | "finish" | "cancel"): Promise<void> {
+  return invoke("drag_overlay", { action });
 }
 
 export async function resetSettingsIpc(): Promise<MonitorSettings> {

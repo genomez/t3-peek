@@ -340,6 +340,8 @@ pub struct MonitorSettings {
     pub show_provider_limits: bool,
     #[serde(default)]
     pub provider_quota_mode: ProviderQuotaMode,
+    #[serde(default)]
+    pub show_dock_quota_label: bool,
     pub polling_interval_ms: u64,
     pub t3_data_dir_override: Option<String>,
     pub include_linked_environments: bool,
@@ -389,6 +391,7 @@ impl Default for MonitorSettings {
             show_remote_badge: true,
             show_provider_limits: true,
             provider_quota_mode: ProviderQuotaMode::default(),
+            show_dock_quota_label: false,
             polling_interval_ms: 1000,
             t3_data_dir_override: None,
             include_linked_environments: true,

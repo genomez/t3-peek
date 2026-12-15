@@ -80,6 +80,10 @@ export function providerQuotaPercent(
   return (mode === "remaining" ? 1000 - tenths : tenths) / 10;
 }
 
+export function dockQuotaLabel(label: string): string {
+  return label === "Weekly" ? "7d" : label;
+}
+
 export function formatQuotaPercent(percent: number | null): string {
   if (percent === null) return "—";
   if (percent > 0 && percent < 0.1) return "<0.1%";

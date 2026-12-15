@@ -1,9 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { rotationOrder, threadKey } from "@/lib/titleRotation";
 import { HudPill } from "./HudPill";
 import { OverlayDragHandle } from "./OverlayDragHandle";
 import { useOverlayDrag } from "./useOverlayDrag";
 import { ActivitySparkline, LimitBar, LimitRing, ProgressBar, ProgressRing } from "./MicroGauges";
+import { rotationOrder, threadKey } from "@/lib/titleRotation";
 import { ThreadPopover, type PopoverTab } from "./ThreadPopover";
 import {
   PILL_FONT_STACKS,

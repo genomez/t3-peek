@@ -69,6 +69,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn quota_pace_defaults_on_and_can_be_disabled() {
+        let mut saved = serde_json::to_value(MonitorSettings::default()).unwrap();
+        assert_eq!(saved["showQuotaPace"], true);
+        saved.as_object_mut().unwrap().remove("showQuotaPace");
+        let mut legacy: MonitorSettings = serde_json::from_value(saved).unwrap();
+        assert!(legacy.show_quota_pace);
+        legacy.show_quota_pace = false;
+        assert_eq!(serde_json::to_value(legacy).unwrap()["showQuotaPace"], false);
+    }
+
+    #[test]
     fn dock_quota_label_defaults_off_and_can_be_saved() {
         let mut saved = serde_json::to_value(MonitorSettings::default()).unwrap();
         assert_eq!(saved["showDockQuotaLabel"], false);

@@ -80,6 +80,30 @@ export function providerQuotaPercent(
   return (mode === "remaining" ? 1000 - tenths : tenths) / 10;
 }
 
+export function quotaPace(
+  window: Pick<ProviderLimitWindow, "windowDurationMins" | "resetsAt" | "usedPercent" | "isExact">,
+  mode: ProviderQuotaMode,
+  nowMs: number,
+) {
+  const { windowDurationMins: minutes, resetsAt, usedPercent } = window;
+  if (!window.isExact || !Number.isFinite(usedPercent) || usedPercent < 0 || usedPercent >= 100 ||
+      !minutes || !Number.isSafeInteger(minutes) || minutes <= 0 || !resetsAt) return null;
+
+  const duration = minutes * 60000;
+  const left = Date.parse(resetsAt) - nowMs;
+  if (!Number.isFinite(left) || left <= 0 || left > duration) return null;
+
+  const remaining = (left / duration) * 100;
+  const elapsed = 100 - remaining;
+  const delta = Math.round(Math.abs(usedPercent - elapsed) * 10) / 10;
+  const comparison = delta === 0 ? "on pace"
+    : `${delta} ${delta === 1 ? "pt" : "pts"} ${usedPercent > elapsed ? "above" : "below"} pace`;
+  return {
+    marker: mode === "remaining" ? remaining : elapsed,
+    hint: `${Math.round(elapsed * 10) / 10}% elapsed · Usage ${comparison}`,
+  };
+}
+
 export function dockQuotaLabel(label: string): string {
   return label === "Weekly" ? "7d" : label;
 }

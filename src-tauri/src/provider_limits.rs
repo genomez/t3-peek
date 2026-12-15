@@ -702,6 +702,10 @@ fn parse_cached_usage_windows(
                 id,
                 label: period,
                 used_percent: used.unwrap_or_default(),
+                window_duration_mins: raw.window_duration_mins.or_else(|| match raw.kind.as_deref() {
+                    Some("weekly") => Some(7 * 24 * 60),
+                    _ => None,
+                }),
                 resets_at: reset.filter(|dt| *dt > now).map(|dt| dt.to_rfc3339()),
                 is_exact: used.is_some(),
                 detail,
@@ -908,6 +912,7 @@ fn build_unprobed_windows(
         .unwrap_or("No live limit data yet");
     vec![ProviderLimitWindow {
         id: "unavailable".to_string(),
+        window_duration_mins: None,
         label: "Quota".to_string(),
         used_percent: 0.0,
         resets_at: None,
@@ -1088,11 +1093,11 @@ fn parse_codex_rate_limit_line(line: &str, now: DateTime<Utc>) -> Option<Vec<Pro
         else {
             continue;
         };
-        let label = win
+        let duration = win
             .get("window_minutes")
             .and_then(|x| x.as_u64())
-            .filter(|mins| *mins > 0)
-            .map_or_else(|| fallback.to_string(), format_window_minutes);
+            .filter(|mins| *mins > 0);
+        let label = duration.map_or_else(|| fallback.to_string(), format_window_minutes);
         let resets_epoch = win.get("resets_at").and_then(|x| x.as_i64());
         let reset_dt = resets_epoch.and_then(|sec| Utc.timestamp_opt(sec, 0).single());
 
@@ -1107,6 +1112,7 @@ fn parse_codex_rate_limit_line(line: &str, now: DateTime<Utc>) -> Option<Vec<Pro
             id: key.to_string(),
             label,
             used_percent: if expired { 0.0 } else { used },
+            window_duration_mins: duration,
             resets_at: reset_dt.filter(|dt| *dt > now).map(|dt| dt.to_rfc3339()),
             is_exact: !expired,
             detail,
@@ -1618,6 +1624,8 @@ mod tests {
         assert_eq!(wins.len(), 2);
         assert_eq!(wins[0].label, "5h");
         assert_eq!(wins[0].used_percent, 24.0);
+        assert_eq!(wins[0].window_duration_mins, Some(300));
+        assert_eq!(wins[1].window_duration_mins, Some(10080));
         assert!(wins[0].is_exact);
         assert_eq!(wins[1].label, "7d");
         assert_eq!(wins[1].used_percent, 62.0);

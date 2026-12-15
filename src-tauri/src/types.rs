@@ -91,6 +91,8 @@ pub struct ProviderLimitWindow {
     pub id: String,
     pub label: String,
     pub used_percent: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_duration_mins: Option<u64>,
     pub resets_at: Option<String>,
     pub is_exact: bool,
     pub detail: String,
@@ -342,6 +344,8 @@ pub struct MonitorSettings {
     pub provider_quota_mode: ProviderQuotaMode,
     #[serde(default)]
     pub show_dock_quota_label: bool,
+    #[serde(default = "default_true")]
+    pub show_quota_pace: bool,
     pub polling_interval_ms: u64,
     pub t3_data_dir_override: Option<String>,
     pub include_linked_environments: bool,
@@ -392,6 +396,7 @@ impl Default for MonitorSettings {
             show_provider_limits: true,
             provider_quota_mode: ProviderQuotaMode::default(),
             show_dock_quota_label: false,
+            show_quota_pace: true,
             polling_interval_ms: 1000,
             t3_data_dir_override: None,
             include_linked_environments: true,

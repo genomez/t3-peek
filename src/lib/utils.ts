@@ -100,15 +100,13 @@ export function quotaPace(
   // The reset clock stays meaningful even when usage polling is paused.
   const age = nowMs - Date.parse(window.checkedAt ?? "");
   if (!Number.isFinite(age) || age < -15000 || age > Math.min(20 * 60000, duration - left)) {
-    return { marker, hint: `${time} · Waiting for a fresh usage reading` };
+    return { marker, fresh: false, hint: `${time} · Waiting for a fresh usage reading` };
   }
-  const delta = Math.round(Math.abs(usedPercent - elapsed) * 10) / 10;
-  const comparison = delta === 0 ? "on pace"
-    : `${delta} ${delta === 1 ? "pt" : "pts"} ${usedPercent > elapsed ? "above" : "below"} pace`;
-  return {
-    marker,
-    hint: `${time} · Usage ${comparison}`,
-  };
+  const used = formatQuotaPercent(providerQuotaPercent(window, "usage"));
+  // Allow one percentage point either side of even consumption.
+  const delta = Math.round(usedPercent * 10) - Math.round(elapsed * 10);
+  const status = delta < -10 ? "🟢 Below pace" : delta > 10 ? "🔴 Above pace" : "🟡 On pace";
+  return { marker, fresh: true, hint: `${time} · ${used} used ${status}` };
 }
 
 export function dockQuotaLabel(label: string): string {
@@ -131,14 +129,16 @@ export function formatQuotaWindow(
   window: ProviderLimitWindow,
   mode: ProviderQuotaMode,
   nowMs = Date.now(),
+  pace?: ReturnType<typeof quotaPace>,
 ): string {
   const percent = providerQuotaPercent(window, mode);
   if (percent === null) return window.detail || "No live quota data yet";
   const reset = formatResetCountdown(window.resetsAt, nowMs);
   return [
     window.detail,
-    `${formatQuotaPercent(percent)} ${mode === "remaining" ? "remaining" : "used"}`,
+    (!pace?.fresh || mode === "remaining") && `${formatQuotaPercent(percent)} ${mode === "remaining" ? "remaining" : "used"}`,
     reset && `Resets in ${reset}`,
+    pace?.hint,
   ].filter(Boolean).join("\n");
 }
 

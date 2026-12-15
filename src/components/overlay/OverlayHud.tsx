@@ -938,8 +938,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               const tip = [
                 `${prov.label} · ${poolTag}${activeWin.label}`,
                 formatProviderRateLimit(prov.rateLimitResetsAt),
-                formatQuotaWindow(activeWin, quotaMode),
-                pace?.hint,
+                formatQuotaWindow(activeWin, quotaMode, pace ? nowMs : undefined, pace),
                 sharedSummary.length > 0
                   ? `${shared.find((w) => w.pool)?.pool ?? "Shared pool"} (${quotaMode === "remaining" ? "remaining" : "used"}) · ${sharedSummary.join(" · ")}`
                   : "",

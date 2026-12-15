@@ -85,6 +85,8 @@ export interface ProviderLimitWindow {
   id: string;
   label: string;
   usedPercent: number;
+  windowDurationMins?: number;
+  checkedAt?: string;
   resetsAt: string | null;
   isExact: boolean;
   detail: string;
@@ -167,6 +169,7 @@ export interface MonitorSettings {
   showProviderLimits: boolean;
   providerQuotaMode: ProviderQuotaMode;
   showDockQuotaLabel: boolean;
+  showQuotaPace: boolean;
   pollingIntervalMs: number;
   t3DataDirOverride: string | null;
   includeLinkedEnvironments: boolean;
@@ -244,6 +247,7 @@ export const DEFAULT_SETTINGS: MonitorSettings = {
   showProviderLimits: true,
   providerQuotaMode: "usage",
   showDockQuotaLabel: false,
+  showQuotaPace: true,
   pollingIntervalMs: 1000,
   t3DataDirOverride: null,
   includeLinkedEnvironments: true,

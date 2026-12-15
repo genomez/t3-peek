@@ -248,6 +248,7 @@ export const ActivitySparkline: React.FC<ActivitySparklineProps> = ({
 };
 
 interface LimitRingProps {
+  pace?: number;
   percent: number;
   exhausted?: boolean;
   size?: number;
@@ -256,6 +257,7 @@ interface LimitRingProps {
 }
 
 export const LimitRing: React.FC<LimitRingProps> = ({
+  pace,
   percent,
   exhausted = false,
   size = 15,
@@ -302,6 +304,14 @@ export const LimitRing: React.FC<LimitRingProps> = ({
     );
   }
 
+  // The ring SVG is rotated -90 degrees, so zero starts at twelve o'clock.
+  const marker = pace == null ? null : (
+    <g transform={`translate(${size / 2} ${size / 2}) rotate(${pace * 3.6})`} pointerEvents="none">
+      <path d={`M${size / 2 - strokeWidth - 0.6} 0H${size / 2}`} stroke="#101014" strokeWidth={2.2} />
+      <path d={`M${size / 2 - strokeWidth - 0.6} 0H${size / 2}`} stroke="white" strokeWidth={1.1} />
+    </g>
+  );
+
   // A dashed ring marks an empty gauge.
   if (pct <= 0) {
     return (
@@ -322,11 +332,12 @@ export const LimitRing: React.FC<LimitRingProps> = ({
           strokeDasharray="2.2 2.2"
           strokeLinecap="round"
         />
+        {marker}
       </svg>
     );
   }
 
-  const visualRatio = pct === 100 ? 1 : Math.max(0.08, Math.min(0.94, pct / 100));
+  const visualRatio = marker || pct === 100 ? pct / 100 : Math.max(0.08, Math.min(0.94, pct / 100));
   const dashOffset = circumference * (1 - visualRatio);
 
   return (
@@ -352,13 +363,14 @@ export const LimitRing: React.FC<LimitRingProps> = ({
         fill="none"
         stroke={strokeColor}
         strokeWidth={strokeWidth}
-        strokeLinecap="round"
+        strokeLinecap={marker ? "butt" : "round"}
         strokeDasharray={circumference}
         strokeDashoffset={dashOffset}
         style={{
           transition: "stroke-dashoffset 220ms var(--ease-out), stroke 180ms ease",
         }}
       />
+      {marker}
     </svg>
   );
 };

@@ -3,6 +3,8 @@ import {
   compactModelName,
   computeLimitsRevealLingerMs,
   dockQuotaLabel,
+  quotaPace,
+  formatQuotaWindow,
   formatElapsed,
   formatQuotaPercent,
   formatRelativeTime,
@@ -105,5 +107,57 @@ describe("computeLimitsRevealLingerMs", () => {
     expect(mid).toBeLessThan(2100);
     expect(computeLimitsRevealLingerMs(900, { directHover: true })).toBe(2400);
     expect(computeLimitsRevealLingerMs(20, { clicked: true })).toBe(2400);
+  });
+});
+
+describe("quotaPace", () => {
+  const now = Date.UTC(2026, 1, 1);
+  const reset = (minutes: number) => new Date(now + minutes * 60000).toISOString();
+  const week = { checkedAt: new Date(now).toISOString(), windowDurationMins: 10080, resetsAt: reset(7056), isExact: true, usedPercent: 40 };
+
+  it("mirrors the tick but keeps the usage comparison in remaining mode", () => {
+    expect(quotaPace(week, "usage", now)).toEqual({ marker: 30, fresh: true, hint: "30% elapsed · 40% used 🔴 Above pace" });
+    expect(quotaPace(week, "remaining", now)).toEqual({ marker: 70, fresh: true, hint: "30% elapsed · 40% used 🔴 Above pace" });
+  });
+
+  it("follows each reset independently, including idle time and zero usage", () => {
+    const session = { ...week, windowDurationMins: 300, resetsAt: reset(240), usedPercent: 0 };
+    expect(quotaPace(session, "usage", now)?.marker).toBeCloseTo(20);
+    expect(quotaPace({ ...session, checkedAt: reset(90) }, "usage", now + 90 * 60000)?.hint).toBe("50% elapsed · 0% used 🟢 Below pace");
+    expect(quotaPace({ ...week, usedPercent: 30 }, "usage", now)?.hint).toContain("🟡 On pace");
+  });
+
+  it("shows usage once and preserves the remaining amount when requested", () => {
+    const win = { ...week, id: "week", label: "7d", detail: "Weekly (7d)", usedPercent: 3, resetsAt: reset(8961) };
+    const line = "11.1% elapsed · 3% used 🟢 Below pace";
+    expect(formatQuotaWindow(win, "usage", now, quotaPace(win, "usage", now)))
+      .toBe(["Weekly (7d)", "Resets in 6d 5h", line].join("\n"));
+    expect(formatQuotaWindow(win, "remaining", now, quotaPace(win, "remaining", now)))
+      .toContain("97% remaining\nResets in 6d 5h\n" + line);
+    expect(formatQuotaWindow(win, "usage", now)).toBe("Weekly (7d)\n3% used\nResets in 6d 5h");
+  });
+
+  it("treats a difference of up to one displayed percentage point as on pace", () => {
+    for (const usedPercent of [29, 31]) {
+      expect(quotaPace({ ...week, usedPercent }, "usage", now)?.hint).toContain("🟡 On pace");
+    }
+    expect(quotaPace({ ...week, usedPercent: 28.9 }, "usage", now)?.hint).toContain("🟢 Below pace");
+    expect(quotaPace({ ...week, usedPercent: 31.1 }, "usage", now)?.hint).toContain("🔴 Above pace");
+  });
+
+  it("keeps the clock but withholds comparisons without a recent reading", () => {
+    for (const checkedAt of [undefined, "invalid", reset(-21), reset(1)]) {
+      expect(quotaPace({ ...week, checkedAt }, "usage", now)).toEqual({
+        marker: 30, fresh: false, hint: "30% elapsed · Waiting for a fresh usage reading",
+      });
+    }
+  });
+
+  it("omits expired, incomplete, impossible or exhausted windows", () => {
+    for (const patch of [
+      { resetsAt: null }, { resetsAt: "invalid" }, { resetsAt: reset(0) }, { resetsAt: reset(10081) },
+      { windowDurationMins: undefined }, { windowDurationMins: 0 }, { isExact: false },
+      { usedPercent: NaN }, { usedPercent: 100 },
+    ]) expect(quotaPace({ ...week, ...patch }, "usage", now)).toBeNull();
   });
 });

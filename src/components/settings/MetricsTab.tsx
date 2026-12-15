@@ -124,6 +124,17 @@ export const MetricsTab: React.FC = () => {
             </fieldset>
           }
         />
+        <SettingRow
+          label="Show usage pace marker"
+          hint="Mark even usage on each ring when the duration and reset time are known. Remaining mode marks time left."
+          control={
+            <ToggleSwitch
+              checked={settings.showQuotaPace}
+              onCheckedChange={(v) => void updateSettings({ showQuotaPace: v })}
+              ariaLabel="Show usage pace marker"
+            />
+          }
+        />
         {settings.placementMode === "taskbar" && (
           <SettingRow
             label="Show quota label"

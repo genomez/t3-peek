@@ -542,7 +542,10 @@ fn load_t3_cached_provider_limits(
                     .as_deref()
                     .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
                     .map(|dt| dt.with_timezone(&Utc));
-                let (indiv, shared) = parse_cached_usage_windows(&ul.windows, now);
+                let (mut indiv, mut shared) = parse_cached_usage_windows(&ul.windows, now);
+                for window in indiv.iter_mut().chain(shared.iter_mut()) {
+                    window.checked_at = checked.map(|dt| dt.to_rfc3339());
+                }
                 let (reason, msg) = match ul.unavailable {
                     Some(u) => (u.reason, u.message),
                     None => (None, None),
@@ -702,6 +705,11 @@ fn parse_cached_usage_windows(
                 id,
                 label: period,
                 used_percent: used.unwrap_or_default(),
+                checked_at: None,
+                window_duration_mins: raw.window_duration_mins.or_else(|| match raw.kind.as_deref() {
+                    Some("weekly") => Some(7 * 24 * 60),
+                    _ => None,
+                }),
                 resets_at: reset.filter(|dt| *dt > now).map(|dt| dt.to_rfc3339()),
                 is_exact: used.is_some(),
                 detail,
@@ -908,6 +916,8 @@ fn build_unprobed_windows(
         .unwrap_or("No live limit data yet");
     vec![ProviderLimitWindow {
         id: "unavailable".to_string(),
+        window_duration_mins: None,
+        checked_at: None,
         label: "Quota".to_string(),
         used_percent: 0.0,
         resets_at: None,
@@ -1088,11 +1098,11 @@ fn parse_codex_rate_limit_line(line: &str, now: DateTime<Utc>) -> Option<Vec<Pro
         else {
             continue;
         };
-        let label = win
+        let duration = win
             .get("window_minutes")
             .and_then(|x| x.as_u64())
-            .filter(|mins| *mins > 0)
-            .map_or_else(|| fallback.to_string(), format_window_minutes);
+            .filter(|mins| *mins > 0);
+        let label = duration.map_or_else(|| fallback.to_string(), format_window_minutes);
         let resets_epoch = win.get("resets_at").and_then(|x| x.as_i64());
         let reset_dt = resets_epoch.and_then(|sec| Utc.timestamp_opt(sec, 0).single());
 
@@ -1107,6 +1117,8 @@ fn parse_codex_rate_limit_line(line: &str, now: DateTime<Utc>) -> Option<Vec<Pro
             id: key.to_string(),
             label,
             used_percent: if expired { 0.0 } else { used },
+            window_duration_mins: duration,
+            checked_at: v.get("timestamp").and_then(|t| t.as_str()).map(str::to_owned),
             resets_at: reset_dt.filter(|dt| *dt > now).map(|dt| dt.to_rfc3339()),
             is_exact: !expired,
             detail,
@@ -1612,12 +1624,15 @@ mod tests {
         let future_5h = (now + Duration::hours(3)).timestamp();
         let future_7d = (now + Duration::days(4)).timestamp();
         let line = format!(
-            r#"{{"payload":{{"rate_limits":{{"primary":{{"used_percent":24.0,"window_minutes":300,"resets_at":{future_5h}}},"secondary":{{"used_percent":62.0,"window_minutes":10080,"resets_at":{future_7d}}}}}}}}}"#
+            r#"{{"timestamp":"2026-12-04T09:58:00Z","payload":{{"rate_limits":{{"primary":{{"used_percent":24.0,"window_minutes":300,"resets_at":{future_5h}}},"secondary":{{"used_percent":62.0,"window_minutes":10080,"resets_at":{future_7d}}}}}}}}}"#
         );
         let wins = parse_codex_rate_limit_line(&line, now).unwrap();
         assert_eq!(wins.len(), 2);
         assert_eq!(wins[0].label, "5h");
         assert_eq!(wins[0].used_percent, 24.0);
+        assert_eq!(wins[0].window_duration_mins, Some(300));
+        assert_eq!(wins[0].checked_at.as_deref(), Some("2026-12-04T09:58:00Z"));
+        assert_eq!(wins[1].window_duration_mins, Some(10080));
         assert!(wins[0].is_exact);
         assert_eq!(wins[1].label, "7d");
         assert_eq!(wins[1].used_percent, 62.0);

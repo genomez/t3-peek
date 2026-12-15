@@ -53,6 +53,7 @@ Click any part of the HUD to open the **Threads** drawer and jump straight to an
 
 - **RUN:** Active thread count with a segmented ring or bar (one segment per active thread: green = running, amber = waiting on you).
 - **NOW:** Current thread title and elapsed time. Smoothly rotates across all running threads every 5 seconds (hover to pause), with optional horizontal title scrolling.
+- **Show usage pace marker:** A white tick marks the share of the quota period elapsed (or time left in Remaining mode). Hover to see time elapsed, usage and whether usage is below, on or above an even pace. Comparisons pause when readings are more than 20 minutes old. Each ring uses its own reset time and duration. Turn the marker off in Display.
 - **USED / LEFT:** Quota used or remaining for providers that report limits to T3 Code. Choose a mode in **Display → Quota display** and click a gauge or provider name to open Usage. For providers with multiple quota windows, click the period or percentage to cycle through them.
 - **ACT:** Live 2.5-minute activity waveform and actions per minute (`/m`).
 - **VM:** One status dot per connected cloud VM or linked T3 machine: green = connected, pulsing teal = running a thread, yellow = issue or waiting, red = offline/error.

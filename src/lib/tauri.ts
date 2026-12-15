@@ -47,6 +47,8 @@ export function createPreviewSnapshot(): MonitorSnapshot {
           {
             id: "5h",
             label: "5h",
+            windowDurationMins: 300,
+            checkedAt: new Date(now).toISOString(),
             usedPercent: 17,
             resetsAt: new Date(now + 3_600_000 * 2).toISOString(),
             isExact: true,
@@ -57,6 +59,8 @@ export function createPreviewSnapshot(): MonitorSnapshot {
           {
             id: "7d",
             label: "7d",
+            windowDurationMins: 10080,
+            checkedAt: new Date(now).toISOString(),
             usedPercent: 12,
             resetsAt: new Date(now + 86_400_000 * 5).toISOString(),
             isExact: true,
@@ -69,6 +73,8 @@ export function createPreviewSnapshot(): MonitorSnapshot {
           {
             id: "shared-5h",
             label: "5h",
+            windowDurationMins: 300,
+            checkedAt: new Date(now).toISOString(),
             usedPercent: 0,
             resetsAt: null,
             isExact: true,
@@ -79,6 +85,8 @@ export function createPreviewSnapshot(): MonitorSnapshot {
           {
             id: "shared-7d",
             label: "7d",
+            windowDurationMins: 10080,
+            checkedAt: new Date(now).toISOString(),
             usedPercent: 50,
             resetsAt: new Date(now + 86_400_000 * 4).toISOString(),
             isExact: true,
@@ -99,6 +107,8 @@ export function createPreviewSnapshot(): MonitorSnapshot {
           {
             id: "5h",
             label: "5h",
+            windowDurationMins: 300,
+            checkedAt: new Date(now).toISOString(),
             usedPercent: 28,
             resetsAt: new Date(now + 3_600_000 * 3).toISOString(),
             isExact: true,
@@ -107,6 +117,8 @@ export function createPreviewSnapshot(): MonitorSnapshot {
           {
             id: "7d",
             label: "7d",
+            windowDurationMins: 10080,
+            checkedAt: new Date(now).toISOString(),
             usedPercent: 52,
             resetsAt: new Date(now + 86_400_000 * 4).toISOString(),
             isExact: true,
@@ -125,6 +137,8 @@ export function createPreviewSnapshot(): MonitorSnapshot {
           {
             id: "5h",
             label: "5h",
+            windowDurationMins: 300,
+            checkedAt: new Date(now).toISOString(),
             usedPercent: 16,
             resetsAt: new Date(now + 3_600_000 * 3).toISOString(),
             isExact: true,
@@ -133,6 +147,8 @@ export function createPreviewSnapshot(): MonitorSnapshot {
           {
             id: "7d",
             label: "7d",
+            windowDurationMins: 10080,
+            checkedAt: new Date(now).toISOString(),
             usedPercent: 34,
             resetsAt: new Date(now + 86_400_000 * 4).toISOString(),
             isExact: true,

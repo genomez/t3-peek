@@ -23,6 +23,7 @@ import {
   dockQuotaLabel,
   formatElapsed,
   formatProviderRateLimit,
+  quotaPace,
   formatQuotaPercent,
   formatQuotaWindow,
   providerQuotaPercent,
@@ -381,11 +382,17 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   );
 
   const hasRunning = activeThreads.length > 0 || popoverOpen;
+  const paceEnabled = settings.showQuotaPace && settings.showProviderLimits && effectiveGaugeStyle === "ring";
   useEffect(() => {
-    if (!hasRunning) return;
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [hasRunning]);
+    if (!hasRunning && !paceEnabled) return;
+    const refresh = () => setNowMs(Date.now());
+    const initial = setTimeout(refresh, 0);
+    const id = setInterval(refresh, hasRunning ? 1000 : 15000);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(id);
+    };
+  }, [hasRunning, paceEnabled]);
 
   const byKey = new Map(activeThreads.map(t => [threadKey(t), t]));
   const nextOrder = rotationOrder(order, [...byKey.keys()]);
@@ -942,6 +949,9 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               if (!activeWin) return null;
               const nextWin = winCount > 1 ? prov.windows[(activeIdx + 1) % winCount] : null;
               const percent = providerQuotaPercent(activeWin, quotaMode);
+              const pace = paceEnabled && !prov.rateLimitResetsAt
+                ? quotaPace(activeWin, quotaMode, nowMs)
+                : null;
               const isExhausted = activeWin.isExact && activeWin.usedPercent >= 100;
               const isHigh = Boolean(prov.rateLimitResetsAt) || (activeWin.isExact && activeWin.usedPercent >= 90);
               const showPercent = limitsRevealActive;
@@ -957,7 +967,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               const tip = [
                 `${prov.label} · ${poolTag}${activeWin.label}`,
                 formatProviderRateLimit(prov.rateLimitResetsAt),
-                formatQuotaWindow(activeWin, quotaMode),
+                formatQuotaWindow(activeWin, quotaMode, pace ? nowMs : undefined, pace),
                 sharedSummary.length > 0
                   ? `${shared.find((w) => w.pool)?.pool ?? "Shared pool"} (${quotaMode === "remaining" ? "remaining" : "used"}) · ${sharedSummary.join(" · ")}`
                   : "",
@@ -975,6 +985,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                   >
                     {effectiveGaugeStyle === "ring" ? (
                       <LimitRing
+                        pace={pace?.marker}
                         percent={percent ?? 0}
                         exhausted={isExhausted}
                         size={Math.max(13, Math.round(valueSize * 1.12))}

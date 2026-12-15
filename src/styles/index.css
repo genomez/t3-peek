@@ -218,6 +218,30 @@
   animation: title-marquee-pan var(--marquee-duration, 7s) linear infinite;
 }
 
+@keyframes title-cycle {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--marquee-shift, 0px)); }
+}
+
+@keyframes title-hold {
+  from, to { opacity: 1; }
+}
+
+.title-cycle {
+  animation: title-hold 5s linear forwards;
+}
+
+.title-cycle.title-marquee-active {
+  /* Only title-hold advances the ticker. Pause both clocks together on hover. */
+  --start-hold: 1s;
+  --end-hold: 1.5s;
+  --pass: calc(var(--start-hold) + var(--marquee-duration) + var(--end-hold));
+  animation:
+    title-cycle var(--marquee-duration) linear var(--start-hold) forwards,
+    title-hold max(5s, var(--pass)) linear forwards;
+}
+
+button:hover .title-cycle,
 .title-marquee-wrap:hover .title-marquee-active {
   animation-play-state: paused;
 }
@@ -281,6 +305,9 @@
   .vm-dot-pulse,
   .title-marquee-active {
     animation: none;
+  }
+  .title-cycle.title-marquee-active {
+    animation: title-hold 5s linear forwards;
   }
   .pressable {
     transition: none;

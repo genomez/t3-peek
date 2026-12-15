@@ -139,7 +139,7 @@ export const MetricsTab: React.FC = () => {
         )}
         <SettingRow
           label="Active thread"
-          hint="Cycles every 5s when multiple run"
+          hint="Rotates after 5 seconds or once a longer title finishes scrolling. Hover to pause."
           control={
             <ToggleSwitch
               checked={settings.showTickerPill}
@@ -158,6 +158,19 @@ export const MetricsTab: React.FC = () => {
                 checked={settings.scrollThreadTitle}
                 onCheckedChange={(v) => void updateSettings({ scrollThreadTitle: v })}
                 ariaLabel="Toggle horizontal scrolling for long thread titles"
+              />
+            }
+          />
+        )}
+        {settings.showTickerPill && (
+          <SettingRow
+            label="Keep width stable during rotation"
+            hint="Reserve space for the widest active title, up to the usual width limit."
+            control={
+              <ToggleSwitch
+                checked={settings.stableTickerWidth}
+                onCheckedChange={(v) => void updateSettings({ stableTickerWidth: v })}
+                ariaLabel="Keep width stable during rotation"
               />
             }
           />

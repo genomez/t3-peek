@@ -325,6 +325,8 @@ pub struct MonitorSettings {
     #[serde(default)]
     pub scroll_thread_title: bool,
     #[serde(default = "default_true")]
+    pub stable_ticker_width: bool,
+    #[serde(default = "default_true")]
     pub auto_check_updates: bool,
     pub label_font_size: u32,
     pub value_font_size: u32,
@@ -380,6 +382,7 @@ impl Default for MonitorSettings {
             taskbar_auto_fit: true,
             taskbar_keep_visible_when_idle: false,
             scroll_thread_title: false,
+            stable_ticker_width: true,
             auto_check_updates: true,
             label_font_size: 11,
             value_font_size: 13,

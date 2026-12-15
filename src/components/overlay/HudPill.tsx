@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 
 interface HudPillProps {
   label?: string;
+  reserveLabel?: string;
   horizontal: boolean;
   shrink?: boolean;
   compact?: boolean;
@@ -21,6 +22,7 @@ interface HudPillProps {
 
 export const HudPill: React.FC<HudPillProps> = ({
   label,
+  reserveLabel,
   horizontal,
   shrink = false,
   compact = false,
@@ -89,7 +91,12 @@ export const HudPill: React.FC<HudPillProps> = ({
             color: dark ? "rgba(255, 255, 255, 0.62)" : "rgba(12, 17, 29, 0.56)",
           }}
         >
-          {label}
+          {reserveLabel ? (
+            <span className="inline-grid">
+              <span className="col-start-1 row-start-1 invisible" aria-hidden>{reserveLabel}</span>
+              <span className="col-start-1 row-start-1">{label}</span>
+            </span>
+          ) : label}
         </span>
       )}
       <div

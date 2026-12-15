@@ -7,6 +7,11 @@ describe("dock module placement", () => {
   it("prioritizes pending input and leaves space for More", () => {
     expect([...fitModules(keys, widths, 167, 3, true)]).toEqual(["wait"]);
   });
+  it("keeps the amber RUN cue visible when WAIT is disabled", () => {
+    const enabled = ["run", "now", "limits"];
+    expect([...fitModules(enabled, widths, 180, 3, true)]).toEqual(["run"]);
+    expect([...fitModules(enabled, widths, 180, 3, false)]).toEqual(["now"]);
+  });
   it("uses the last slot when everything fits exactly", () => {
     expect(fitModules(keys, widths, 479, 3, false).size).toBe(4);
   });

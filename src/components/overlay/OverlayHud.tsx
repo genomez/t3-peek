@@ -384,7 +384,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const collapseMetrics = autoFit && isIdle && !previewMode && !keepIdle;
 
   const showWaitPill = settings.showAttentionPill ||
-    (autoFit && snapshot.attentionCount > 0 && !settings.showWorkingPill && !settings.showTickerPill);
+    (autoFit && snapshot.attentionCount > 0 && !settings.showWorkingPill);
   const showNowPill =
     settings.showTickerPill && !(autoFit && isIdle && !previewMode);
   const showActPill =

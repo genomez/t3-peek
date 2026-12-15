@@ -5,7 +5,10 @@ export function fitModules(keys: string[], widths: Record<string, number>, avail
   gap: number, pending: boolean) {
   const titleBudget = Math.min(160, Math.max(124, available - moreWidth - gap));
   const cost = (key: string) => (key === "now" ? titleBudget : widths[key] ?? Infinity) + gap;
-  const priority = pending ? ["wait", "now", "run"] : ["now", "run"];
+  // RUN carries the amber attention cue when WAIT is disabled.
+  const priority = pending && !keys.includes("wait")
+    ? ["run", "now"]
+    : pending ? ["wait", "now", "run"] : ["now", "run"];
   const ordered = [...new Set([...priority.filter(k => keys.includes(k)), ...keys])];
   let room = available + gap;
   if (ordered.reduce((sum, k) => sum + cost(k), 0) > room) room -= moreWidth + gap;

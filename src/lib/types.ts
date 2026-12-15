@@ -165,6 +165,7 @@ export interface MonitorSettings {
   showRemoteBadge: boolean;
   showProviderLimits: boolean;
   providerQuotaMode: ProviderQuotaMode;
+  showDockQuotaLabel: boolean;
   pollingIntervalMs: number;
   t3DataDirOverride: string | null;
   includeLinkedEnvironments: boolean;
@@ -240,6 +241,7 @@ export const DEFAULT_SETTINGS: MonitorSettings = {
   showRemoteBadge: true,
   showProviderLimits: true,
   providerQuotaMode: "usage",
+  showDockQuotaLabel: false,
   pollingIntervalMs: 1000,
   t3DataDirOverride: null,
   includeLinkedEnvironments: true,

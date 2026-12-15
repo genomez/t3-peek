@@ -627,6 +627,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           : "min-w-[276px] max-w-[340px] flex-col items-stretch",
       )}
       style={{
+        // OverlayApp reserves three pixels on each side of a docked capsule.
+        maxWidth: autoFit ? availTaskbarWidth - 6 : undefined,
         gap: ultraCompact ? 3 : 4,
         padding: ultraCompact ? 2.5 : compact ? 3 : 4,
         ...(showDragHandle ? { border: "1px solid transparent" } : capsuleAppearance),
@@ -736,6 +738,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       {/* NOW — Smooth Rotating Active Thread Carousel + Optional Horizontal Scroll */}
       {showNowPill && (
         <HudPill
+          shrink={autoFit}
           label={currentIsWaiting ? "INPUT" : "NOW"}
           horizontal={isHorizontal}
           compact={compact}
@@ -766,7 +769,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               )}
               style={
                 isHorizontal
-                  ? { width: isTaskbar ? tickerTextWidth : "max-content", maxWidth: tickerTextWidth }
+                  ? { width: isTaskbar && !autoFit ? tickerTextWidth : "max-content", maxWidth: tickerTextWidth }
                   : undefined
               }
             >

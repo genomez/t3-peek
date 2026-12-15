@@ -920,7 +920,9 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               if (!activeWin) return null;
               const nextWin = winCount > 1 ? prov.windows[(activeIdx + 1) % winCount] : null;
               const percent = providerQuotaPercent(activeWin, quotaMode);
-              const pace = paceEnabled ? quotaPace(activeWin, quotaMode, nowMs) : null;
+              const pace = paceEnabled && !prov.rateLimitResetsAt
+                ? quotaPace(activeWin, quotaMode, nowMs)
+                : null;
               const isExhausted = activeWin.isExact && activeWin.usedPercent >= 100;
               const isHigh = Boolean(prov.rateLimitResetsAt) || (activeWin.isExact && activeWin.usedPercent >= 90);
               const showPercent = limitsRevealActive;

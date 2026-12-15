@@ -112,7 +112,7 @@ describe("computeLimitsRevealLingerMs", () => {
 describe("quotaPace", () => {
   const now = Date.UTC(2026, 1, 1);
   const reset = (minutes: number) => new Date(now + minutes * 60000).toISOString();
-  const week = { windowDurationMins: 10080, resetsAt: reset(7056), isExact: true, usedPercent: 40 };
+  const week = { checkedAt: new Date(now).toISOString(), windowDurationMins: 10080, resetsAt: reset(7056), isExact: true, usedPercent: 40 };
 
   it("mirrors the tick but keeps the usage comparison in remaining mode", () => {
     expect(quotaPace(week, "usage", now)).toEqual({ marker: 30, hint: "30% elapsed · Usage 10 pts above pace" });
@@ -122,11 +122,19 @@ describe("quotaPace", () => {
   it("follows each reset independently, including idle time and zero usage", () => {
     const session = { ...week, windowDurationMins: 300, resetsAt: reset(240), usedPercent: 0 };
     expect(quotaPace(session, "usage", now)?.marker).toBeCloseTo(20);
-    expect(quotaPace(session, "usage", now + 90 * 60000)?.hint).toBe("50% elapsed · Usage 50 pts below pace");
+    expect(quotaPace({ ...session, checkedAt: reset(90) }, "usage", now + 90 * 60000)?.hint).toBe("50% elapsed · Usage 50 pts below pace");
     expect(quotaPace({ ...week, usedPercent: 30 }, "usage", now)?.hint).toContain("on pace");
   });
 
-  it("omits stale, incomplete, impossible or exhausted windows", () => {
+  it("keeps the clock but withholds comparisons without a recent reading", () => {
+    for (const checkedAt of [undefined, "invalid", reset(-21), reset(1)]) {
+      expect(quotaPace({ ...week, checkedAt }, "usage", now)).toEqual({
+        marker: 30, hint: "30% elapsed · Waiting for a fresh usage reading",
+      });
+    }
+  });
+
+  it("omits expired, incomplete, impossible or exhausted windows", () => {
     for (const patch of [
       { resetsAt: null }, { resetsAt: "invalid" }, { resetsAt: reset(0) }, { resetsAt: reset(10081) },
       { windowDurationMins: undefined }, { windowDurationMins: 0 }, { isExact: false },

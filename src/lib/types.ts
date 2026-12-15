@@ -86,6 +86,7 @@ export interface ProviderLimitWindow {
   label: string;
   usedPercent: number;
   windowDurationMins?: number;
+  checkedAt?: string;
   resetsAt: string | null;
   isExact: boolean;
   detail: string;

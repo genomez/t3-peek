@@ -81,7 +81,7 @@ export function providerQuotaPercent(
 }
 
 export function quotaPace(
-  window: Pick<ProviderLimitWindow, "windowDurationMins" | "resetsAt" | "usedPercent" | "isExact">,
+  window: Pick<ProviderLimitWindow, "windowDurationMins" | "checkedAt" | "resetsAt" | "usedPercent" | "isExact">,
   mode: ProviderQuotaMode,
   nowMs: number,
 ) {
@@ -95,12 +95,19 @@ export function quotaPace(
 
   const remaining = (left / duration) * 100;
   const elapsed = 100 - remaining;
+  const marker = mode === "remaining" ? remaining : elapsed;
+  const time = `${Math.round(elapsed * 10) / 10}% elapsed`;
+  // The reset clock stays meaningful even when usage polling is paused.
+  const age = nowMs - Date.parse(window.checkedAt ?? "");
+  if (!Number.isFinite(age) || age < -15000 || age > Math.min(20 * 60000, duration - left)) {
+    return { marker, hint: `${time} · Waiting for a fresh usage reading` };
+  }
   const delta = Math.round(Math.abs(usedPercent - elapsed) * 10) / 10;
   const comparison = delta === 0 ? "on pace"
     : `${delta} ${delta === 1 ? "pt" : "pts"} ${usedPercent > elapsed ? "above" : "below"} pace`;
   return {
-    marker: mode === "remaining" ? remaining : elapsed,
-    hint: `${Math.round(elapsed * 10) / 10}% elapsed · Usage ${comparison}`,
+    marker,
+    hint: `${time} · Usage ${comparison}`,
   };
 }
 

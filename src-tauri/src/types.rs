@@ -93,6 +93,8 @@ pub struct ProviderLimitWindow {
     pub used_percent: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window_duration_mins: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<String>,
     pub resets_at: Option<String>,
     pub is_exact: bool,
     pub detail: String,

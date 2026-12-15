@@ -127,6 +127,9 @@ const ScrollingTitle: React.FC<ScrollingTitleProps> = ({
 
 interface QuotaValueMorphProps {
   providerId: string;
+  title: string;
+  cycleLabel?: string;
+  onCycle?: React.MouseEventHandler<HTMLButtonElement>;
   label: string;
   percentText: string;
   showPercent: boolean;
@@ -139,6 +142,9 @@ interface QuotaValueMorphProps {
 
 const QuotaValueMorph: React.FC<QuotaValueMorphProps> = ({
   providerId,
+  title,
+  cycleLabel,
+  onCycle,
   label,
   percentText,
   showPercent,
@@ -171,7 +177,7 @@ const QuotaValueMorph: React.FC<QuotaValueMorphProps> = ({
   const targetWidth = widths ? (showPercent ? widths.percentW : widths.labelW) : undefined;
   const revealedAttr = showPercent ? "true" : "false";
 
-  return (
+  const value = (
     <span
       className="quota-morph-slot tabular-nums leading-none text-left"
       data-revealed={revealedAttr}
@@ -200,6 +206,20 @@ const QuotaValueMorph: React.FC<QuotaValueMorphProps> = ({
         {percentText}
       </span>
     </span>
+  );
+
+  return onCycle ? (
+    <button
+      type="button"
+      className="pressable inline-flex items-center pl-1 cursor-pointer"
+      title={title}
+      aria-label={cycleLabel}
+      onClick={onCycle}
+    >
+      {value}
+    </button>
+  ) : (
+    <span className="inline-flex items-center pl-1" title={title}>{value}</span>
   );
 };
 
@@ -527,11 +547,10 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const handleCycleProviderWindow = (
     e: React.MouseEvent,
     providerId: string,
-    nextWindowId: string | undefined,
+    nextWindowId: string,
   ) => {
     e.stopPropagation();
     engageLimitsReveal({ directHover: true, clicked: true });
-    if (!nextWindowId) return;
     setLimitWindowIds((prev) => ({
       ...prev,
       [providerId]: nextWindowId,
@@ -857,8 +876,9 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
       {showLimitsPill && (
         <div
           ref={limitsZoneRef}
+          onClick={() => openPopoverTab("limits")}
           onMouseEnter={() => engageLimitsReveal({ directHover: true })}
-          className={cn("flex shrink-0", !isHorizontal && "w-full")}
+          className={cn("flex shrink-0 cursor-pointer", !isHorizontal && "w-full")}
         >
         <HudPill
           label={quotaLabel}
@@ -870,8 +890,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
           labelFontSize={labelSize}
           fontFamily={pillFontFamily}
           highlight={anyVisibleLimitExhausted ? "rose" : "none"}
-          onClick={() => openPopoverTab("limits")}
-          title={`Provider quota ${quotaMode === "remaining" ? "remaining" : "used"} · Hover near or over limits to reveal percentages · Click a gauge to switch time windows`}
+          title={`Provider quota ${quotaMode === "remaining" ? "remaining" : "used"} · Hover near or over limits to reveal percentages · Click to view usage`}
         >
           <div
             className={cn(
@@ -905,47 +924,47 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                 sharedSummary.length > 0
                   ? `${shared.find((w) => w.pool)?.pool ?? "Shared pool"} (${quotaMode === "remaining" ? "remaining" : "used"}) · ${sharedSummary.join(" · ")}`
                   : "",
-                nextWin ? `Click to switch to ${nextWin.label}` : "",
               ]
                 .filter(Boolean)
                 .join("\n");
 
               return (
-                <button
-                  key={prov.id}
-                  type="button"
-                  onClick={(e) => handleCycleProviderWindow(e, prov.id, nextWin?.id)}
-                  title={tip}
-                  className="pressable inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-full bg-transparent border-0 p-0 cursor-pointer outline-none"
-                >
-                  {effectiveGaugeStyle === "ring" ? (
-                    <LimitRing
-                      percent={percent ?? 0}
-                      exhausted={isExhausted}
-                      size={Math.max(13, Math.round(valueSize * 1.12))}
-                      strokeColor={ringColor}
-                      trackColor={trackColor}
-                    />
-                  ) : (
-                    <LimitBar
-                      percent={percent ?? 0}
-                      exhausted={isExhausted}
-                      width={ultraCompact ? 16 : compact ? 18 : 22}
-                      height={5}
-                      fillColor={ringColor}
-                      trackColor={trackColor}
-                    />
-                  )}
-                  <span
-                    className="tabular-nums font-medium leading-none whitespace-nowrap"
-                    style={{
-                      fontSize: Math.max(9.5, valueSize - 2),
-                      fontFamily: pillFontFamily,
-                      color: isHigh ? offlineRed : textPrimary,
-                    }}
+                <div key={prov.id} className="inline-flex shrink-0 items-stretch">
+                  <button
+                    type="button"
+                    aria-label={`View usage for ${prov.label}, ${activeWin.label}, ${formatQuotaPercent(percent)} ${quotaLabel}`}
+                    title={`${tip}\nClick to view usage`}
+                    className="pressable inline-flex items-center gap-1 rounded-full cursor-pointer"
                   >
-                    {prov.shortLabel}
-                  </span>
+                    {effectiveGaugeStyle === "ring" ? (
+                      <LimitRing
+                        percent={percent ?? 0}
+                        exhausted={isExhausted}
+                        size={Math.max(13, Math.round(valueSize * 1.12))}
+                        strokeColor={ringColor}
+                        trackColor={trackColor}
+                      />
+                    ) : (
+                      <LimitBar
+                        percent={percent ?? 0}
+                        exhausted={isExhausted}
+                        width={ultraCompact ? 16 : compact ? 18 : 22}
+                        height={5}
+                        fillColor={ringColor}
+                        trackColor={trackColor}
+                      />
+                    )}
+                    <span
+                      className="tabular-nums font-medium leading-none whitespace-nowrap"
+                      style={{
+                        fontSize: Math.max(9.5, valueSize - 2),
+                        fontFamily: pillFontFamily,
+                        color: isHigh ? offlineRed : textPrimary,
+                      }}
+                    >
+                      {prov.shortLabel}
+                    </span>
+                  </button>
                   <QuotaValueMorph
                     providerId={prov.id}
                     label={activeWin.label}
@@ -962,8 +981,11 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                           : textMuted
                     }
                     onMeasureDelta={handleMeasureLimitDelta}
+                    title={nextWin ? `${tip}\nClick to switch to ${nextWin.label}` : `${tip}\nClick to view usage`}
+                    cycleLabel={nextWin ? `Switch ${prov.label} from ${activeWin.label} to ${nextWin.label}` : undefined}
+                    onCycle={nextWin ? (e) => handleCycleProviderWindow(e, prov.id, nextWin.id) : undefined}
                   />
-                </button>
+                </div>
               );
             })}
           </div>

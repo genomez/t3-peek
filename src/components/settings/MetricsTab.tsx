@@ -86,7 +86,7 @@ export const MetricsTab: React.FC = () => {
         />
         <SettingRow
           label="Provider quota"
-          hint="Click a gauge to switch time windows"
+          hint="Click a gauge to view usage. Click the period or percentage to switch windows."
           control={
             <ToggleSwitch
               checked={settings.showProviderLimits}

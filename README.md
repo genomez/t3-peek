@@ -52,7 +52,7 @@ Launch **T3 Peek** and it automatically detects your local [T3 Code](https://t3.
 Click any part of the HUD to open the **Threads** drawer and jump straight to any thread in T3 Code.
 
 - **RUN:** Active thread count with a segmented ring or bar (one segment per active thread: green = running, amber = waiting on you).
-- **NOW:** Current thread title and elapsed time. Smoothly rotates across all running threads every 5 seconds (hover to pause), with optional horizontal title scrolling.
+- **NOW:** Current thread title and elapsed time. Each active title gets at least 5 seconds and can finish scrolling before rotation. Hover to pause. Turn off **Keep width stable during rotation** to fit each title individually.
 - **USED / LEFT:** Quota used or remaining for providers that report limits to T3 Code. Choose a mode in **Display → Quota display** and click a gauge to cycle through its reported quota windows.
 - **ACT:** Live 2.5-minute activity waveform and actions per minute (`/m`).
 - **VM:** One status dot per connected cloud VM or linked T3 machine: green = connected, pulsing teal = running a thread, yellow = issue or waiting, red = offline/error.

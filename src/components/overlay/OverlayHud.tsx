@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { rotationOrder, threadKey } from "@/lib/titleRotation";
 import { HudPill } from "./HudPill";
 import { OverlayDragHandle } from "./OverlayDragHandle";
 import { useOverlayDrag } from "./useOverlayDrag";
@@ -309,7 +310,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   previewMode = false,
 }) => {
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [tickerIndex, setTickerIndex] = useState(0);
+  const [order, setOrder] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
   const [limitWindowIds, setLimitWindowIds] = useState<Record<string, string>>({});
   const [limitsRevealActive, setLimitsRevealActive] = useState(false);
   const [popoverTab, setPopoverTab] = useState<PopoverTab>("all");
@@ -359,9 +361,13 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
     return () => clearInterval(id);
   }, [hasRunning]);
 
-  const safeTickerIdx =
-    activeThreads.length > 0 ? tickerIndex % activeThreads.length : 0;
-  const currentThread = activeThreads[safeTickerIdx] ?? null;
+  const byKey = new Map(activeThreads.map(t => [threadKey(t), t]));
+  const nextOrder = rotationOrder(order, [...byKey.keys()]);
+  if (nextOrder !== order) setOrder(nextOrder);
+  const safeTickerIdx = Math.max(0, nextOrder.indexOf(selected ?? ""));
+  const currentKey = nextOrder[safeTickerIdx] ?? null;
+  if (currentKey !== selected) setSelected(currentKey);
+  const currentThread = currentKey ? byKey.get(currentKey) : null;
 
   const dark = settings.themeMode === "dark";
   const isTaskbar = settings.placementMode === "taskbar";
@@ -591,7 +597,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
   const currentIsWaiting =
     currentThread != null &&
     (currentThread.pendingRequestCount > 0 || currentThread.status === "waiting");
-  const rotating = activeThreads.length > 1;
+  const rotating = nextOrder.length > 1;
   const stable = rotating && settings.stableTickerWidth;
   const currentTitle = currentThread ? getThreadDisplayLabel(currentThread) : "";
 
@@ -798,7 +804,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               }
             >
               <div
-                key={JSON.stringify([currentThread.threadId, currentTitle])}
+                key={JSON.stringify([currentKey, currentTitle])}
                 className="ticker-swap flex items-center gap-1.5 min-w-0 flex-1"
               >
                 <span
@@ -809,8 +815,8 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
                 />
                 <ScrollingTitle
                   text={currentTitle}
-                  reserveTitles={stable && isHorizontal ? activeThreads.map(getThreadDisplayLabel) : undefined}
-                  onAdvance={rotating ? () => setTickerIndex((idx) => (idx + 1) % activeThreads.length) : undefined}
+                  reserveTitles={stable ? activeThreads.map(getThreadDisplayLabel) : undefined}
+                  onAdvance={rotating ? () => setSelected(nextOrder[(safeTickerIdx + 1) % nextOrder.length]) : undefined}
                   enabled={settings.scrollThreadTitle}
                   fontSize={isHorizontal ? Math.max(10, valueSize - 1) : Math.max(10.5, valueSize - 0.5)}
                   color={textPrimary}
@@ -839,7 +845,7 @@ export const OverlayHud: React.FC<OverlayHudProps> = ({
               >
                 <span className="inline-grid justify-items-end">
                   {stable && activeThreads.map((t) => (
-                    <span key={t.threadId} aria-hidden className="col-start-1 row-start-1 invisible">
+                    <span key={threadKey(t)} aria-hidden className="col-start-1 row-start-1 invisible">
                       {formatElapsed(t.startedAt ?? t.updatedAt, nowMs)}
                     </span>
                   ))}
